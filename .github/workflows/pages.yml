@@ -34,7 +34,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - id: plan
-        uses: smk762/argus-ci/.github/actions/pages-deploy@feat/pages-deploy
+        uses: smk762/argus-ci/.github/actions/pages-deploy@v1
         with:
           step: check
           prod-from: dev
@@ -66,7 +66,7 @@ jobs:
         run: make pages
 
       - if: steps.plan.outputs.go == 'true'
-        uses: smk762/argus-ci/.github/actions/pages-deploy@feat/pages-deploy
+        uses: smk762/argus-ci/.github/actions/pages-deploy@v1
         with:
           step: deploy
           environment: ${{ steps.plan.outputs.environment }}
