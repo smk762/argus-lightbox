@@ -2,7 +2,8 @@
 //
 // Until lens's docs are imported into /docs (#21), every help link goes to lens's README or docs/ files
 // at the source the gallery was baked with: the release tag for a release, the commit for a dev build.
-// A section that lens added later (`since`) links to the first release that has it when the bake is older.
+// A section that lens added later (`since`) links to the first release that has it when the bake is older,
+// and a section that lens moved (`moved`) links to its new place from the release that moved it.
 // Keeping the links here means the import only has to change this file.
 
 import type { CaptionParams, CaptionRecord } from "./types";
@@ -17,16 +18,29 @@ interface SectionDef {
   file?: string;
   /** The first lens release with this file and anchor, when it is newer than 0.7.0. */
   since?: string;
+  /** Where the section lives from release `since` on, when lens moved it there. */
+  moved?: { since: string; file: string; anchor: string };
 }
 
-/** Sections the UI links to. README anchors are the same at every lens release from 0.7.0 on. */
+/** Lens 0.16.0 rewrote its README as an overview and moved the reference sections to docs/ (argus-lens#171). */
+const DOCS_SPLIT = "0.16.0";
+
+/** Sections the UI links to, at the README anchors lens used from 0.7.0 until it moved them. */
 export const LENS_SECTIONS = {
   overview: { anchor: "", title: "Overview" },
   assembly: { anchor: "what-the-assembly-pipeline-does", title: "What the assembly pipeline does" },
-  features: { anchor: "features", title: "Features and backends" },
-  cli: { anchor: "cli", title: "Command-line interface" },
-  refine: { anchor: "refinement-llm-rewrite-validated", title: "Refinement (LLM rewrite, validated)" },
-  xmp: { anchor: "immich", title: "XMP sidecars and Immich" },
+  features: {
+    anchor: "features",
+    title: "Features and backends",
+    moved: { since: DOCS_SPLIT, file: "docs/backends.md", anchor: "" },
+  },
+  cli: { anchor: "cli", title: "Command-line interface", moved: { since: DOCS_SPLIT, file: "docs/usage.md", anchor: "cli" } },
+  refine: {
+    anchor: "refinement-llm-rewrite-validated",
+    title: "Refinement (LLM rewrite, validated)",
+    moved: { since: DOCS_SPLIT, file: "docs/refinement.md", anchor: "" },
+  },
+  xmp: { anchor: "immich", title: "XMP sidecars and Immich", moved: { since: DOCS_SPLIT, file: "docs/immich.md", anchor: "" } },
   captionResult: { anchor: "", title: "Caption result reference", file: "docs/caption-result.md", since: "0.11.0" },
   resultFields: { anchor: "fields", title: "Caption result fields", file: "docs/caption-result.md", since: "0.11.0" },
   resultMetadata: { anchor: "metadata", title: "Caption result metadata", file: "docs/caption-result.md", since: "0.11.0" },
@@ -71,7 +85,8 @@ function olderThan(version: string | undefined | null, since: string): boolean {
 export function lensDocUrl(section: LensSection, version: string | undefined | null): string {
   const def: SectionDef = LENS_SECTIONS[section];
   const ref = def.since && olderThan(version, def.since) ? `v${def.since}` : lensSource(version).ref;
-  return `${LENS_REPO}/blob/${ref}/${def.file ?? "README.md"}${def.anchor ? `#${def.anchor}` : ""}`;
+  const place = def.moved && !olderThan(version, def.moved.since) ? def.moved : def;
+  return `${LENS_REPO}/blob/${ref}/${place.file ?? "README.md"}${place.anchor ? `#${place.anchor}` : ""}`;
 }
 
 export function lensTreeUrl(version: string | undefined | null): string {

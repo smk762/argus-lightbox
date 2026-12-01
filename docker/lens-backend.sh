@@ -7,7 +7,7 @@
 # OLLAMA_URL and OLLAMA_MODEL, or COMFYUI_URL and COMFYUI_MODEL, replace Florence
 # (hybrid:ram+openai-compat). RAM++ runs in the lens container, on GPU when one
 # is passed through and on CPU otherwise.
-# Lens 0.10 rewrites every finished caption with qwen3:8b on OLLAMA_URL.
+# Lens rewrites every finished caption with qwen3:8b on OLLAMA_URL.
 # OLLAMA_REFINE_MODEL names a different rewriter. It does not replace Florence
 # when no vision model was named. ARGUS_REFINE=off keeps the assembled caption.
 # With no Ollama URL, refinement stays off: this container has no local Ollama.
@@ -107,4 +107,6 @@ elif [ -n "${ARGUS_REFINE_MODEL:-}" ]; then
   echo "refine: ${ARGUS_REFINE_MODEL} at ${ARGUS_REFINE_BASE_URL}" >&2
 fi
 
-exec argus-lens serve --port 8100 --cors
+# Lens binds 127.0.0.1 unless told otherwise (0.12+); the lightbox container and the published port need it
+# on every interface of this container.
+exec argus-lens serve --host 0.0.0.0 --port 8100 --cors

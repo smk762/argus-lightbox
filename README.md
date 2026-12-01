@@ -90,7 +90,7 @@ docker compose -f compose.yaml -f compose.gpu.yaml up --build
 
 Facet lists (which ordinary tags become filters, and which are left out) are `bake/src/lightbox_bake/facet_lists.example.json`. Set `FACET_LISTS_JSON` to a copy to replace them. A missing file keeps the example.
 
-The Compose file pins [argus-lens 0.10.0](https://pypi.org/project/argus-lens/0.10.0/). `LENS_TAG` overrides that pin. A vocabulary pack can be added with `RAM_VOCAB_PACKS`. `ARGUS_BACKEND=florence2` or `openai-compat` drops the tags, and the Compare tab then has nothing to show. WD14 stays available for a booru or anime checkpoint: `ARGUS_BACKEND=hybrid`, or `ARGUS_BACKEND=hybrid:wd14+openai-compat` to keep those tags and still send the sentence to Ollama.
+The Compose file pins [argus-lens 0.16.0](https://pypi.org/project/argus-lens/0.16.0/). `LENS_TAG` overrides that pin. A vocabulary pack can be added with `RAM_VOCAB_PACKS`. `ARGUS_BACKEND=florence2` or `openai-compat` drops the tags, and the Compare tab then has nothing to show. WD14 stays available for a booru or anime checkpoint: `ARGUS_BACKEND=hybrid`, or `ARGUS_BACKEND=hybrid:wd14+openai-compat` to keep those tags and still send the sentence to Ollama.
 
 For a stronger description, copy `.env.example` to `.env` in this directory and fill in the hosts (Compose reads `.env`; it is not committed). Lens asks that server to describe the photo. A URL with no `/v1` gets one added. `COMFYUI_MODEL` has to be set as well, or the Ollama vision model keeps the caption.
 
@@ -101,7 +101,7 @@ COMFYUI_URL=http://host.docker.internal:8188 COMFYUI_MODEL=joycaption docker com
 
 ComfyUI's own workflow port does not caption anything until a vision model is served there in that OpenAI shape. When both URLs are set, ComfyUI writes the prose and Ollama is left for the optional rewrite below.
 
-With `OLLAMA_URL` set, lens 0.10 rewrites every finished caption with `qwen3:8b` on that server. A rewrite is kept only when lens's own checks accept it. `OLLAMA_REFINE_MODEL` names a different rewriter and does not replace Florence. `ARGUS_REFINE=off` leaves the assembled caption. With no Ollama URL, refinement stays off. Captions cached before this rewrite are kept until the cache key changes or `RECAPTION=1` is set. `ARGUS_BACKEND=openai` and `OPENAI_API_KEY` still select the cloud backend instead.
+With `OLLAMA_URL` set, lens rewrites every finished caption with `qwen3:8b` on that server. A rewrite is kept only when lens's own checks accept it. `OLLAMA_REFINE_MODEL` names a different rewriter and does not replace Florence. `ARGUS_REFINE=off` leaves the assembled caption. With no Ollama URL, refinement stays off. Captions cached before this rewrite are kept until the cache key changes or `RECAPTION=1` is set. `ARGUS_BACKEND=openai` and `OPENAI_API_KEY` still select the cloud backend instead.
 
 The caption cache is keyed by each photo's sha256 plus `CAPTION_CACHE_KEY`, a caption-profile name. Compose derives it from `ARGUS_BACKEND` and the model settings (`OLLAMA_MODEL`, `OLLAMA_REFINE_MODEL`, `COMFYUI_MODEL`, refinement on or off), so after a profile switch photos are captioned again rather than reusing another profile's results. Set `CAPTION_CACHE_KEY` yourself to pin or share a profile name. Cache files are `<sha256>.<key>-<hash>.json` (the key cut to 40 safe characters, plus 16 hex of its sha256 so keys that read the same stay apart); with the key empty they are `<sha256>.json`. A `<sha256>.<key>.json` file written by 0.1.0 is still read.
 
