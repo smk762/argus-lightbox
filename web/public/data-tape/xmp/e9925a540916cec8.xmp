@@ -26,7 +26,7 @@
    </dc:subject>
    <dc:description>
     <rdf:Alt>
-     <rdf:li xml:lang="x-default">couch, table, chair, armchair, stool, plant, wall lamp</rdf:li>
+     <rdf:li xml:lang="x-default">kitchen, living room, apartment, dining table, couch, chair, wall lamp, plant</rdf:li>
     </rdf:Alt>
    </dc:description>
   </rdf:Description>

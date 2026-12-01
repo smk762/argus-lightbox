@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The hosted demo's tape is re-captioned with argus-lens 0.16.0** (`web/public/data-tape/`): the same 205 CC0/PD photos, now with `qwen3-vl:8b-instruct` prose (was the 2b) on lens's default `straightforward` prompt, and the identity caption refined by `qwen3:8b` (was `qwen3:4b-instruct`). Over the run, mood words in the zero-shot captions fell from 48 to 28 and meta phrases from 7 to 3, and prose averages 324 characters (was 472); no caption is empty. 195 photos keep their ids; 10 have new ones because their source bytes changed (the 3 Commons files and 7 Flickr renditions). `caption_params` records the run.
 - `compose.yaml` pins argus-lens **0.16.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
 - The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
 - The lightbox container in `compose.yaml` is marked `# nosemgrep: service-peer-label` (the gallery UI, not a suite peer), so argus-ci's `service-peer-label` rule passes.

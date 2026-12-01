@@ -21,7 +21,7 @@
    </dc:subject>
    <dc:description>
     <rdf:Alt>
-     <rdf:li xml:lang="x-default">house, row, town, home, mountain, car, road</rdf:li>
+     <rdf:li xml:lang="x-default">house, row, mountain, dirt road, rural</rdf:li>
     </rdf:Alt>
    </dc:description>
   </rdf:Description>

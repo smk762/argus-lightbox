@@ -12,8 +12,8 @@
      <rdf:li>path</rdf:li>
      <rdf:li>autumn leave</rdf:li>
      <rdf:li>fall</rdf:li>
-     <rdf:li>floor</rdf:li>
      <rdf:li>hill</rdf:li>
+     <rdf:li>floor</rdf:li>
      <rdf:li>blanket</rdf:li>
      <rdf:li>autumn forest</rdf:li>
      <rdf:li>hillside</rdf:li>
@@ -21,7 +21,7 @@
    </dc:subject>
    <dc:description>
     <rdf:Alt>
-     <rdf:li xml:lang="x-default">trail, forest, path, tree, fall, hillside</rdf:li>
+     <rdf:li xml:lang="x-default">autumn forest, forest floor, hillside path</rdf:li>
     </rdf:Alt>
    </dc:description>
   </rdf:Description>

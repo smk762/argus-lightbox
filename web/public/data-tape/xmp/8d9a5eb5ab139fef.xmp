@@ -11,14 +11,14 @@
      <rdf:li>railroad</rdf:li>
      <rdf:li>container</rdf:li>
      <rdf:li>passenger train</rdf:li>
-     <rdf:li>rail</rdf:li>
      <rdf:li>shipping container</rdf:li>
+     <rdf:li>rail</rdf:li>
      <rdf:li>turquoise</rdf:li>
     </rdf:Bag>
    </dc:subject>
    <dc:description>
     <rdf:Alt>
-     <rdf:li xml:lang="x-default">train track, train car, passenger train, railroad, shipping container</rdf:li>
+     <rdf:li xml:lang="x-default">train track, shipping container</rdf:li>
     </rdf:Alt>
    </dc:description>
   </rdf:Description>

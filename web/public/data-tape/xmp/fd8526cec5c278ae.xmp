@@ -21,7 +21,7 @@
    </dc:subject>
    <dc:description>
     <rdf:Alt>
-     <rdf:li xml:lang="x-default">building, water, city, car, reflection, urban</rdf:li>
+     <rdf:li xml:lang="x-default">city, car, bridge, water, building, tree, sky</rdf:li>
     </rdf:Alt>
    </dc:description>
   </rdf:Description>

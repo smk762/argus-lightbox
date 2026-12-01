@@ -86,8 +86,8 @@ describe("captioned by, from recorded data", () => {
   it("tape: the refine model lens recorded", () => {
     const index = load("data-tape");
     const by = captionedBy(index.photos[0].caption, index.lens_version);
-    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: "qwen3:4b-instruct" });
-    expect(refineSummary(by)).toBe("refined by qwen3:4b-instruct");
+    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: "qwen3:8b" });
+    expect(refineSummary(by)).toBe("refined by qwen3:8b");
   });
 
   it("says when a rewrite was rejected or skipped", () => {
