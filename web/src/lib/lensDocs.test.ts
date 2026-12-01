@@ -57,6 +57,21 @@ describe("lensSource", () => {
     );
     expect(lensDocUrl("resultMetadata", "")).toBe("https://github.com/smk762/argus-lens/blob/dev/docs/caption-result.md#metadata");
   });
+
+  it("links a README section lens moved to docs/ at its new place from 0.16.0 on", () => {
+    const blob = "https://github.com/smk762/argus-lens/blob";
+    // Before the move: the README anchor, as at every release from 0.7.0.
+    expect(lensDocUrl("cli", "0.15.0")).toBe(`${blob}/v0.15.0/README.md#cli`);
+    expect(lensDocUrl("xmp", "0.11.0")).toBe(`${blob}/v0.11.0/README.md#immich`);
+    // From 0.16.0: the docs/ page the section moved to.
+    expect(lensDocUrl("cli", "0.16.0")).toBe(`${blob}/v0.16.0/docs/usage.md#cli`);
+    expect(lensDocUrl("features", "0.16.0")).toBe(`${blob}/v0.16.0/docs/backends.md`);
+    expect(lensDocUrl("refine", "0.17.2")).toBe(`${blob}/v0.17.2/docs/refinement.md`);
+    expect(lensDocUrl("xmp", "0.16.1.dev4+gabc1234")).toBe(`${blob}/abc1234/docs/immich.md`);
+    expect(lensDocUrl("refine", "")).toBe(`${blob}/dev/docs/refinement.md`);
+    // A section that stayed in the README keeps its anchor.
+    expect(lensDocUrl("assembly", "0.16.0")).toBe(`${blob}/v0.16.0/README.md#what-the-assembly-pipeline-does`);
+  });
 });
 
 describe("captioned by, from recorded data", () => {

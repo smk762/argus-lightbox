@@ -10,11 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `compose.yaml` labels the lens container for the suite directory (smk762/argus-cortex#212): `argus.peer: lens`, `argus.service: argus-lens`, `argus.health: /health` and `argus.port: "8100"`, with `ARGUS_PEER=lens` in its environment. argus-iris's node agents read the labels; nothing else does, so a host without iris is unaffected. The lightbox container is the UI and carries none. The pinned lens 0.10.0 predates argus-cortex 0.16's health contract, so the directory lists it with its health marked off contract until `LENS_TAG` moves to a release that has it.
+- `compose.yaml` labels the lens container for the suite directory (smk762/argus-cortex#212): `argus.peer: lens`, `argus.service: argus-lens`, `argus.health: /health` and `argus.port: "8100"`, with `ARGUS_PEER=lens` in its environment. argus-iris's node agents read the labels; nothing else does, so a host without iris is unaffected. The lightbox container is the UI and carries none.
 
 ### Changed
 
+- `compose.yaml` pins argus-lens **0.16.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
+- The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
 - The lightbox container in `compose.yaml` is marked `# nosemgrep: service-peer-label` (the gallery UI, not a suite peer), so argus-ci's `service-peer-label` rule passes.
+
+### Fixed
+
+- `docker/lens-backend.sh` starts lens with `--host 0.0.0.0`. Lens binds `127.0.0.1` by default from 0.12 on, so with any lens after 0.11 neither the lightbox container nor the published port could reach it.
 
 ## [0.2.0] - 2026-11-19
 
