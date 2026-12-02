@@ -51,6 +51,7 @@ Each rule names what checks it. A new rule gets a check, not just a row; one abo
 
 - `bake/src/lightbox_bake/`: `cli.py` is the entry point; `index.py` holds `build_index` and documents the `index.json` contract at the top.
 - `web/src/lib/`: pure, unit-tested logic (`types.ts` mirrors the contract). `web/src/components/`: `Lightbox.tsx` is the root.
+- `docs/adr/`: this repo's decisions (MADR, argus-cortex ADR-0001). Check them before reversing one; a PR that makes a decision adds an ADR.
 - `web/scripts/`: post-build steps. `csp.mjs` always runs; `split-index.mjs` runs only with `LIGHTBOX_PRERENDER=1`.
 - `web/public/data/`: the committed fixture bake. Web tests read it, so it doubles as a contract test between bake and web.
 - `web/public/data-tape/`: the committed tape bake (205 CC0/PD photos, about 30 MB) that the hosted demo serves. `make pages` builds it; `.github/workflows/pages.yml` deploys `web/out/` to Cloudflare Pages. Re-bake with `make tape` (needs `CORTEX_PG_URL` and `CORTEX_S3_*`) after a bake change or lens bump.
