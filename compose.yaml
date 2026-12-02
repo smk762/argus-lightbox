@@ -53,10 +53,12 @@ services:
       ARGUS_PEER: lens
       ARGUS_BACKEND: ${ARGUS_BACKEND:-}
       ARGUS_REFINE: ${ARGUS_REFINE:-}
-      OLLAMA_URL: ${OLLAMA_URL:-}
+      # Own name first, then the suite-wide peer name (argus-cortex#209), so a host that sets
+      # ARGUS_OLLAMA_URL / ARGUS_COMFYUI_URL for every Argus service needs nothing here.
+      OLLAMA_URL: ${OLLAMA_URL:-${ARGUS_OLLAMA_URL:-}}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       OLLAMA_REFINE_MODEL: ${OLLAMA_REFINE_MODEL:-}
-      COMFYUI_URL: ${COMFYUI_URL:-}
+      COMFYUI_URL: ${COMFYUI_URL:-${ARGUS_COMFYUI_URL:-}}
       COMFYUI_MODEL: ${COMFYUI_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
@@ -77,12 +79,28 @@ services:
       HF_HOME: /cache/huggingface
       WD14_MODEL_DIR: /cache/wd14
       HF_TRUST_REMOTE_CODE: ${HF_TRUST_REMOTE_CODE:-false}
+      # Peers lens reads itself: its own name, then the suite-wide one. Blank falls through to
+      # the suite file mounted below.
+      LENS_OCR_URL: ${LENS_OCR_URL:-}
+      ARGUS_OCR_URL: ${ARGUS_OCR_URL:-}
+      LENS_POSE_URL: ${LENS_POSE_URL:-}
+      ARGUS_PUPPET_URL: ${ARGUS_PUPPET_URL:-}
     entrypoint: ["/bin/sh", "/lens-backend.sh"]
     ports:
       - "${LENS_PORT:-8100}:8100"
     volumes:
       - lens-models:/cache
       - ./docker/lens-backend.sh:/lens-backend.sh:ro,z
+      # The suite settings file, /etc/argus/suite.env (root, group argus, mode 640; argus-cortex
+      # ADR-0009, `python -m argus_cortex.settings --container` prints the host steps). The
+      # directory, not the file, so an edited file still reaches the container and a host
+      # without one still starts. A value set in `environment` above wins over the file; a blank
+      # one falls through to it. compose.gpu.yaml inherits this mount and group.
+      - /etc/argus:/etc/argus:ro
+    # The suite file's group (argus, gid 8120), so the mode-640 file is readable whatever user
+    # the image runs as.
+    group_add:
+      - "8120"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -114,7 +132,9 @@ services:
       # "ram" unless a backend is named, so a prose-only or WD14 caption is not reused.
       # qwen3-8b is appended when OLLAMA_URL is set, so a 0.9 caption is not reused
       # as a 0.10 rewrite. ARGUS_REFINE=off is its own suffix.
-      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-ram}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}}
+      # ARGUS_OLLAMA_URL adds the same suffix, since lens falls back to it (both set: it appears
+      # twice, which Compose can't avoid; that profile is simply captioned once more).
+      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-ram}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}}
       # The mount below is the example file unless FACET_LISTS_JSON names another one.
       FACET_LISTS_JSON: /facet_lists.json
     volumes:

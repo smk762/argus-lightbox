@@ -109,6 +109,8 @@ The container has to be able to read the mount. On a NAS export that squashes ro
 
 The lens container carries the suite's discovery labels (`argus.peer: lens`, `argus.service`, `argus.health`, `argus.port`), which argus-iris's node agents read to list it in the suite directory. Nothing else reads them.
 
+On an Argus host, the lens container also mounts `/etc/argus` read-only, with the `argus` group (gid 8120), so lens reads the suite settings file `/etc/argus/suite.env` (argus-cortex ADR-0009; `python -m argus_cortex.settings --container` prints the host steps). A host without that directory still starts. Lens picks up the peers it reads itself from that file: OCR (`ARGUS_OCR_URL`), pose (`ARGUS_PUPPET_URL`) and the GPU broker. A value set in `.env` or the shell wins over the file. `OLLAMA_URL` and `COMFYUI_URL` fall back to the suite-wide `ARGUS_OLLAMA_URL` and `ARGUS_COMFYUI_URL`, but only when those are in `.env` or the shell: the start script picks the backend before lens reads the file, and the caption cache key is worked out in Compose. `off` or `none` there leaves that server unused.
+
 Running the folder bake without Docker (against a lens server you already run) is covered in [docs/cli.md](docs/cli.md).
 
 ### Choosing the final caption
