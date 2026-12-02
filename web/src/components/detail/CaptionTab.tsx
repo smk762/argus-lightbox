@@ -2,7 +2,7 @@
 
 import { shownCaption } from "@/lib/caption";
 import { groupStyle } from "@/lib/categories";
-import { captionedBy, refineSummary } from "@/lib/lensDocs";
+import { captionedBy, refineSummary, stagesSummary } from "@/lib/lensDocs";
 import { tokenUse } from "@/lib/tokens";
 import type { ListPhoto } from "@/lib/types";
 
@@ -43,6 +43,7 @@ export function CaptionTab({
   const finalUse = tokenUse(caption.final_caption, backend);
   const by = captionedBy(caption, lensVersion);
   const refined = refineSummary(by);
+  const stages = stagesSummary(by);
   const keys = [
     ...categories.filter((c) => c in caption.caption_variants),
     ...SPECIAL.filter((c) => c in caption.caption_variants),
@@ -89,6 +90,7 @@ export function CaptionTab({
               with the <code>{by.backend}</code> backend
             </>
           )}
+          {stages && <>: {stages}</>}
           {refined && <>, {refined}</>}. Lens docs:{" "}
           <LensDocLink section="features" version={lensVersion}>
             backends

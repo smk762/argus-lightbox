@@ -3,7 +3,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { checkIndex } from "./data";
-import { captionSettings, captionedBy, lensDocUrl, lensPypiUrl, lensSource, lensTreeUrl, refineSummary } from "./lensDocs";
+import {
+  captionSettings,
+  captionedBy,
+  lensDocUrl,
+  lensPypiUrl,
+  lensSource,
+  lensTreeUrl,
+  refineSummary,
+  stagesSummary,
+} from "./lensDocs";
 import type { GalleryIndex } from "./types";
 
 const load = (dir: string) =>
@@ -98,6 +107,36 @@ describe("captioned by, from recorded data", () => {
     expect(refineSummary(captionedBy({ ...base, backend_name: "x", refine: { skipped: "no server" } }, "1.0.0"))).toBe(
       "LLM rewrite skipped (no server)",
     );
+  });
+});
+
+describe("stagesSummary", () => {
+  const base = { final_caption: "", caption_variants: {}, selected_category: "identity", raw_tags: "", raw_prose: "", backend_name: "hybrid" };
+
+  it("names each stage's model and the prompt preset lens recorded", () => {
+    const by = captionedBy(
+      {
+        ...base,
+        backends: { tag: "ram", tag_model: "ram-plus", prose: "openai-compat", prose_model: "qwen3-vl:8b-instruct", prompt_preset: "straightforward" },
+      },
+      "0.17.0",
+    );
+    expect(stagesSummary(by)).toBe(
+      'tags by ram-plus (ram), prose by qwen3-vl:8b-instruct (openai-compat) with the "straightforward" prompt preset',
+    );
+  });
+
+  it("falls back to the stage name, calls literal prompt text custom, and is null for an older lens", () => {
+    expect(stagesSummary(captionedBy({ ...base, backends: { prose: "openai-compat", prompt_preset: "custom" } }, "0.17.0"))).toBe(
+      "prose by openai-compat with a custom prompt",
+    );
+    expect(stagesSummary(captionedBy(base, "0.16.0"))).toBeNull();
+  });
+
+  it("fixture: the stages the synthetic bake records", () => {
+    const index = load("data");
+    const hybrid = index.photos.find((p) => p.caption.backend_name === "hybrid");
+    expect(hybrid && stagesSummary(captionedBy(hybrid.caption, index.lens_version))).toBe("tags by wd14, prose by florence2");
   });
 });
 

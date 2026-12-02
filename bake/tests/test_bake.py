@@ -166,7 +166,7 @@ def test_build_index_writes_renditions_and_prunes(tmp_path) -> None:
     assert stats.baked == len(SCENES)
     assert len(stats.skipped) == 3  # the duplicate, the missing bytes, the unreadable image
     index = json.loads((tmp_path / "index.json").read_text())
-    assert index["version"] == "1.2" and index["source"] == "fixture"
+    assert index["version"] == "1.3" and index["source"] == "fixture"
     assert index["categories"] == CATEGORIES
     photo = index["photos"][0]
     for key in ("id", "image", "thumb", "width", "height", "color", "caption", "explain", "compare", "facets", "exif"):
@@ -239,7 +239,7 @@ def test_regenerate_thumbs_keeps_everything_else(tmp_path) -> None:
 
     assert updated == 1 and len(skipped) == 1
     after = json.loads((out / "index.json").read_text())
-    assert after["version"] == "1.2" and after["generated_at"] == index["generated_at"]
+    assert after["version"] == "1.3" and after["generated_at"] == index["generated_at"]
     first, second = after["photos"]
     assert list(first)[: list(first).index("thumbs") + 1][-2:] == ["thumb", "thumbs"]
     assert [t["width"] for t in first["thumbs"]] == [240, 360, 480]
@@ -257,7 +257,9 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     row = (str(img), "ab" * 32, {"license": "CC0-1.0", "author": "Ada", "internal": "x"},
            "final", {"identity": "final"}, "1girl, red dress", "A woman.", "hybrid",
            {"target_category": "wardrobe"}, 2,
-           {"refine": {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"], "extra": 1}},
+           {"refine": {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"], "extra": 1},
+            "backends": {"tag": "ram", "tag_model": "xinyu1205/recognize-anything-plus-model", "prose": "openai-compat",
+                         "prose_model": "qwen3-vl:8b-instruct", "prompt_preset": "straightforward", "base_url": "x"}},
            {"prose_prompt": "straightforward"})  # fmt: skip
     executed = {}
 
@@ -294,6 +296,13 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     assert record.caption["selected_category"] == "wardrobe"
     assert record.caption["caption_variants"] == {"identity": "final"}
     assert record.caption["refine"] == {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"]}  # from caption.metadata
+    assert record.caption["backends"] == {  # from caption.metadata, lens's five fields only
+        "tag": "ram",
+        "tag_model": "xinyu1205/recognize-anything-plus-model",
+        "prose": "openai-compat",
+        "prose_model": "qwen3-vl:8b-instruct",
+        "prompt_preset": "straightforward",
+    }
     assert record.load_bytes() == img.read_bytes()  # blob store miss falls back to the local uri
     assert record.params == {"prose_prompt": "straightforward"}
 
