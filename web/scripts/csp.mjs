@@ -34,8 +34,13 @@ export function inlineScriptHashes(html) {
   return [...hashes];
 }
 
-/** @param {string | undefined} url @returns {string} The origin to allow for the baked data, or "" for same-origin. */
+/**
+ * The source to allow for the baked data, or "" for same-origin. A protocol-relative URL (`//host/data`) gives
+ * the bare host, a CSP host-source with no scheme, which matches the page's own scheme just as the URL does.
+ * @param {string | undefined} url @returns {string}
+ */
 export function dataOrigin(url) {
+  if (url?.startsWith("//")) return URL.canParse(url, "https://x.invalid") ? new URL(url, "https://x.invalid").host : "";
   if (!url || !/^https?:\/\//i.test(url)) return "";
   return new URL(url).origin;
 }
