@@ -66,6 +66,10 @@ describe("csp post-build", () => {
   it("allows a cross-origin data URL for fetches and images only", () => {
     expect(dataOrigin("https://data.example.com/lightbox/")).toBe("https://data.example.com");
     expect(dataOrigin("/data")).toBe("");
+    // Protocol-relative: the bare host (with any port), which takes the page's scheme like the URL does.
+    expect(dataOrigin("//data.example.com/lightbox/")).toBe("data.example.com");
+    expect(dataOrigin("//data.example.com:8443/data")).toBe("data.example.com:8443");
+    expect(dataOrigin("//")).toBe("");
     const p = policy([], "https://data.example.com");
     expect(p).toContain("connect-src 'self' https://data.example.com");
     expect(p).toContain("img-src 'self' https://data.example.com");
