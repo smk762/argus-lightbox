@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 
 import { localDataDir, prerenderEnabled } from "./data-dir.mjs";
+import { isEntryPoint } from "./entry.mjs";
 
 export { localDataDir, prerenderEnabled };
 
@@ -43,7 +44,7 @@ export function splitIndex(index) {
   return { list: { ...index, photos }, details };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntryPoint(import.meta.url)) {
   const out = process.argv[2] ?? "out";
   const dir = localDataDir(process.env);
   if (!prerenderEnabled(process.env) || !dir) {

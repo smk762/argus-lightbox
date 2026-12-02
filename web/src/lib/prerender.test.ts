@@ -28,6 +28,7 @@ describe("split-index", () => {
     expect(localDataDir({ NEXT_PUBLIC_DATA_URL: "/data-tape" })).toBe("data-tape");
     expect(localDataDir({ NEXT_PUBLIC_DATA_URL: "/demo/data-tape/", NEXT_PUBLIC_BASE_PATH: "/demo" })).toBe("data-tape");
     expect(localDataDir({ NEXT_PUBLIC_DATA_URL: "https://cdn.example/data" })).toBeNull();
+    expect(localDataDir({ NEXT_PUBLIC_DATA_URL: "//cdn.example/data" })).toBeNull(); // protocol-relative is remote too
   });
 
   it("moves explain and compare out of the list, and loses nothing", () => {
