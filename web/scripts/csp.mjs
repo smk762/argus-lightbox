@@ -21,6 +21,8 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { isEntryPoint } from "./entry.mjs";
+
 const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
 
 /** @param {string} html @returns {string[]} CSP hash sources for each non-empty inline script. */
@@ -125,7 +127,7 @@ function htmlFiles(dir) {
     .map((e) => join(e.parentPath, e.name));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntryPoint(import.meta.url)) {
   const out = process.argv[2] ?? "out";
   const data = dataOrigin(process.env.NEXT_PUBLIC_DATA_URL);
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";

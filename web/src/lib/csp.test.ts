@@ -1,6 +1,11 @@
 // The post-build CSP step (scripts/csp.mjs). Browser behaviour is checked by hand;
 // this pins what goes into the policy and where it lands in the page.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { dataOrigin, headers, inlineScriptHashes, inlineStyle, policy, trustedTypesPolicy, withCsp } from "../../scripts/csp.mjs";
@@ -74,5 +79,33 @@ describe("csp post-build", () => {
     expect(inlineStyle('<head></head><body><div class="a" style="color:red"></div></body>')).toContain("style=");
     expect(inlineStyle("<head><style>a{}</style></head>")).toBe("<style>");
     expect(() => withCsp('<html><head></head><body><p style="x"></p></body></html>')).toThrow(/style-src/);
+  });
+});
+
+describe("post-build entry point", () => {
+  const script = fileURLToPath(new URL("../../scripts/csp.mjs", import.meta.url));
+
+  it("runs the CSP pass through a symlinked path with a space and a # in it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lightbox csp #"));
+    try {
+      const link = join(dir, "csp.mjs");
+      symlinkSync(script, link);
+      const out = join(dir, "out");
+      mkdirSync(out);
+      writeFileSync(join(out, "index.html"), page);
+      const run = spawnSync(process.execPath, [link, out], { encoding: "utf8", env: { ...process.env, NEXT_PUBLIC_DATA_URL: "" } });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain("csp: 1 page(s)");
+      expect(readFileSync(join(out, "index.html"), "utf8")).toContain('http-equiv="Content-Security-Policy"');
+      expect(existsSync(join(out, "_headers"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is false when the script is imported rather than run", async () => {
+    const { isEntryPoint } = await import("../../scripts/entry.mjs");
+    expect(isEntryPoint(new URL("../../scripts/csp.mjs", import.meta.url).href, undefined)).toBe(false);
+    expect(isEntryPoint(new URL("../../scripts/csp.mjs", import.meta.url).href, "/no/such/file.mjs")).toBe(false);
   });
 });
