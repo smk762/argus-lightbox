@@ -8,12 +8,13 @@ export function prerenderEnabled(env) {
 
 /**
  * The baked data directory relative to public/ (and out/), or null when the data is served from
- * another origin (NEXT_PUBLIC_DATA_URL is an http(s) URL) and so isn't part of the build.
+ * another origin (NEXT_PUBLIC_DATA_URL has a scheme, or is protocol-relative `//host/...`) and so isn't part
+ * of the build.
  * @param {Record<string, string | undefined>} env @returns {string | null}
  */
 export function localDataDir(env) {
   const url = env.NEXT_PUBLIC_DATA_URL;
-  if (url && /^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
+  if (url && (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("//"))) return null;
   const base = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "");
   let path = url || "/data";
   if (base && url && path.startsWith(`${base}/`)) path = path.slice(base.length);
