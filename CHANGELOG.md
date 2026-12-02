@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `compose.yaml` labels the lens container for the suite directory (smk762/argus-cortex#212): `argus.peer: lens`, `argus.service: argus-lens`, `argus.health: /health` and `argus.port: "8100"`, with `ARGUS_PEER=lens` in its environment. argus-iris's node agents read the labels; nothing else does, so a host without iris is unaffected. The lightbox container is the UI and carries none.
+- The lens container mounts the suite settings directory, `/etc/argus:/etc/argus:ro`, with `group_add: ["8120"]` (argus-cortex 0.17, ADR-0009, smk762/argus-cortex#243), so lens reads `/etc/argus/suite.env`. `compose.gpu.yaml` inherits both. A host without the directory still starts. It also passes `LENS_OCR_URL`, `ARGUS_OCR_URL`, `LENS_POSE_URL` and `ARGUS_PUPPET_URL` through; blank values fall through to the file (#59).
+- `OLLAMA_URL` and `COMFYUI_URL` fall back to the suite-wide `ARGUS_OLLAMA_URL` and `ARGUS_COMFYUI_URL` (smk762/argus-cortex#209). `ARGUS_OLLAMA_URL` adds the same `qwen3-8b` suffix to the caption cache key. `docker/lens-backend.sh` treats `off` or `none` as unset (#59).
 
 ### Changed
 

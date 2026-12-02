@@ -16,6 +16,8 @@
 #   ARGUS_BACKEND=hybrid:wd14+openai-compat      WD14 tags + the vision server above
 #   ARGUS_BACKEND=florence2                      prose only, no tags
 #   ARGUS_BACKEND=openai-compat                  the vision server only, no tags
+# OLLAMA_URL and COMFYUI_URL fall back to the suite-wide ARGUS_OLLAMA_URL and
+# ARGUS_COMFYUI_URL (compose.yaml).
 set -eu
 
 v1() {
@@ -25,6 +27,17 @@ v1() {
     *) printf '%s/v1\n' "$url" ;;
   esac
 }
+
+# Compose falls back to the suite-wide ARGUS_OLLAMA_URL / ARGUS_COMFYUI_URL, where
+# "off" or "none" turns a peer off (argus_cortex.peers). Treat those as unset.
+peer_off() {
+  case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+    off|none) return 0 ;;
+  esac
+  return 1
+}
+if peer_off "${OLLAMA_URL:-}"; then OLLAMA_URL=; fi
+if peer_off "${COMFYUI_URL:-}"; then COMFYUI_URL=; fi
 
 # ComfyUI supplies prose only when its model is named. A bare URL must not
 # hide an Ollama vision model that is ready to use.
