@@ -110,6 +110,22 @@ def test_caption_record_keeps_a_checked_rewrite_and_the_cache_round_trips_it(tmp
     assert _read_cache(tmp_path, sha)["refine"] == recorded["refine"]
 
 
+def test_caption_record_keeps_the_recorded_backends_and_the_cache_round_trips_them(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import _read_cache, _write_cache
+
+    payload = _lens_payload()
+    payload["metadata"] = {
+        "backends": {"tag": "ram", "tag_model": None, "prose": "openai-compat", "prose_model": "m", "base_url": "x"}
+    }
+    recorded = caption_record(payload)
+    assert recorded["backends"] == {"tag": "ram", "prose": "openai-compat", "prose_model": "m"}  # nulls and extras out
+    assert "backends" not in caption_record(_lens_payload())  # a lens before 0.17 records none
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    sha = "cd" * 32
+    _write_cache(tmp_path, sha, recorded)
+    assert _read_cache(tmp_path, sha)["backends"] == recorded["backends"]
+
+
 def test_iter_images_skips_non_images_and_dot_paths(tmp_path) -> None:
     (tmp_path / "a.jpg").write_bytes(b"x")
     (tmp_path / "note.txt").write_bytes(b"x")

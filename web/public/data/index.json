@@ -1,8 +1,8 @@
 {
- "version": "1.2",
- "generated_at": "2026-12-01T07:14:24+00:00",
+ "version": "1.3",
+ "generated_at": "2026-12-02T12:35:19+00:00",
  "source": "fixture",
- "lens_version": "0.16.0",
+ "lens_version": "0.17.0",
  "categories": [
   "identity",
   "wardrobe",
@@ -40,7 +40,7 @@
      "setting": "outdoors, beach, ocean, sky, cloud, long hair, brown hair",
      "lighting": "sunset, long hair, brown hair, smile, standing, looking at viewer",
      "action": "long hair, brown hair, smile, standing, looking at viewer, red dress, sunset, outdoors",
-     "training": "standing, looking at viewer, smile, red dress, sunset, outdoors, beach",
+     "training": "standing, looking at viewer, smile, red dress, sunset, beach, ocean, outdoors",
      "training_prose": "A smiling woman wearing a red dress, standing on a sandy beach at sunset with waves.",
      "zeroshot": "long hair, brown hair, smile, 1girl, solo, looking at viewer, standing, red dress, sunset, outdoors"
     },
@@ -48,6 +48,10 @@
     "raw_tags": "1girl, solo, long hair, brown hair, red dress, standing, outdoors, beach, sunset, smile, looking at viewer, ocean, sky, cloud",
     "raw_prose": "A photograph of a smiling woman with long brown hair wearing a red dress, standing on a sandy beach at sunset with waves behind her.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -125,8 +129,8 @@
       "setting": "outdoors, beach, ocean, sky, cloud, long hair, brown hair",
       "lighting": "sunset, long hair, brown hair, smile, standing, looking at viewer",
       "action": "long hair, brown hair, smile, standing, looking at viewer, red dress, sunset, outdoors",
-      "training": "standing, smile, looking at viewer, sunset, beach, ocean",
-      "training_prose": "standing, smile, looking at viewer, sunset, beach, ocean",
+      "training": "standing, looking at viewer, smile, sunset, beach, outdoors, ocean",
+      "training_prose": "standing, looking at viewer, smile, sunset, beach, outdoors, ocean",
       "zeroshot": "long hair, brown hair, smile, 1girl, solo, looking at viewer, standing, red dress, sunset, outdoors"
      }
     },
@@ -153,7 +157,7 @@
       "setting": "outdoors, beach, ocean, sky, cloud, long hair, brown hair",
       "lighting": "sunset, long hair, brown hair, smile, standing, looking at viewer",
       "action": "long hair, brown hair, smile, standing, looking at viewer, red dress, sunset, outdoors",
-      "training": "standing, smile, looking at viewer, red dress, ocean, beach, outdoors",
+      "training": "standing, looking at viewer, smile, red dress, sunset, beach, outdoors, ocean",
       "training_prose": "A smiling woman wearing a red dress, standing on a sandy beach at sunset with waves.",
       "zeroshot": "long hair, brown hair, smile, 1girl, solo, looking at viewer, standing, red dress, sunset, outdoors"
      }
@@ -234,7 +238,7 @@
      "setting": "city, street, rain, short hair, black hair, wet ground, walking",
      "lighting": "night, neon lights, short hair, black hair, wet ground, walking",
      "action": "walking, short hair, black hair, wet ground, leather jacket, night, city",
-     "training": "walking, jeans, leather jacket, neon lights, night, city, street, rain",
+     "training": "walking, leather jacket, night, city, rain, wet ground",
      "training_prose": "A man in a black leather jacket walks down a rain-soaked city street at night, lit by pink and blue neon signs.",
      "zeroshot": "short hair, black hair, wet ground, 1boy, solo, walking, leather jacket, jeans, neon lights, night"
     },
@@ -242,6 +246,10 @@
     "raw_tags": "1boy, solo, short hair, black hair, leather jacket, jeans, walking, night, city, street, neon lights, rain, wet ground",
     "raw_prose": "A man in a black leather jacket walks down a rain-soaked city street at night, lit by pink and blue neon signs.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -317,8 +325,8 @@
       "setting": "city, street, rain, short hair, black hair, wet ground, walking",
       "lighting": "night, neon lights, short hair, black hair, wet ground, walking",
       "action": "walking, short hair, black hair, wet ground, leather jacket, night, city",
-      "training": "walking, leather jacket, jeans, neon lights, night, city, rain, street",
-      "training_prose": "walking, leather jacket, jeans, neon lights, night, city, rain, street",
+      "training": "walking, leather jacket, neon lights, night, rain, city, street, wet ground",
+      "training_prose": "walking, leather jacket, neon lights, night, rain, city, street, wet ground",
       "zeroshot": "short hair, black hair, wet ground, 1boy, solo, walking, leather jacket, jeans, neon lights, night"
      }
     },
@@ -345,7 +353,7 @@
       "setting": "city, street, rain, short hair, black hair, wet ground, walking",
       "lighting": "night, neon lights, short hair, black hair, wet ground, walking",
       "action": "walking, short hair, black hair, wet ground, leather jacket, night, city",
-      "training": "walking, leather jacket, jeans, neon lights, night, city, street, rain",
+      "training": "walking, jeans, leather jacket, neon lights, night, rain, street, wet ground",
       "training_prose": "A man in a black leather jacket walks down a rain-soaked city street at night, lit by pink and blue neon signs.",
       "zeroshot": "short hair, black hair, wet ground, 1boy, solo, walking, leather jacket, jeans, neon lights, night"
      }
@@ -423,7 +431,7 @@
      "setting": "forest, tree, ponytail, blonde hair, hiking, walking, backpack",
      "lighting": "soft lighting, ponytail, blonde hair, hiking, walking, backpack",
      "action": "walking, ponytail, blonde hair, hiking, backpack, soft lighting, forest",
-     "training": "backpack, soft lighting, forest, tree, hiking, fog, morning",
+     "training": "walking, jacket, tree, forest, hiking, fog, morning",
      "training_prose": "A woman hikes along a misty forest trail in the early morning, wearing a green jacket and a backpack.",
      "zeroshot": "blonde hair, ponytail, hiking, fog, morning, 1girl, solo, walking, a woman with a blonde ponytail hikes along a misty forest trail in the early morning, wearing a green jacket and a backpack, backpack"
     },
@@ -431,6 +439,10 @@
     "raw_tags": "1girl, solo, ponytail, blonde hair, hiking, backpack, jacket, boots, walking, forest, tree, fog, morning, soft lighting",
     "raw_prose": "A woman with a blonde ponytail hikes along a misty forest trail in the early morning, wearing a green jacket and a backpack.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -508,8 +520,8 @@
       "setting": "forest, tree, ponytail, blonde hair, hiking, walking, backpack",
       "lighting": "soft lighting, ponytail, blonde hair, hiking, walking, backpack",
       "action": "walking, ponytail, blonde hair, hiking, backpack, soft lighting, forest",
-      "training": "walking, jacket, tree, forest, hiking, fog, morning",
-      "training_prose": "walking, jacket, tree, forest, hiking, fog, morning",
+      "training": "walking, backpack, jacket, soft lighting, forest, tree, hiking, fog",
+      "training_prose": "walking, backpack, jacket, soft lighting, forest, tree, hiking, fog",
       "zeroshot": "blonde hair, ponytail, hiking, fog, morning, 1girl, solo, walking, backpack, jacket"
      }
     },
@@ -536,7 +548,7 @@
       "setting": "forest, tree, ponytail, blonde hair, hiking, walking, backpack",
       "lighting": "soft lighting, ponytail, blonde hair, hiking, walking, backpack",
       "action": "walking, ponytail, blonde hair, hiking, backpack, soft lighting, forest",
-      "training": "jacket, backpack, soft lighting, forest, hiking, fog, morning",
+      "training": "jacket, backpack, soft lighting, tree, forest, hiking, fog, morning",
       "training_prose": "A woman hikes along a misty forest trail in the early morning, wearing a green jacket and a backpack.",
       "zeroshot": "blonde hair, ponytail, hiking, fog, morning, 1girl, solo, walking, a woman with a blonde ponytail hikes along a misty forest trail in the early morning, wearing a green jacket and a backpack, backpack"
      }
@@ -615,7 +627,7 @@
      "setting": "simple background, grey background, beard, short hair, black turtleneck, sitting, upper body",
      "lighting": "rim lighting, beard, short hair, black turtleneck, sitting, upper body",
      "action": "beard, short hair, black turtleneck, sitting, upper body, rim lighting, simple background",
-     "training": "upper body, sitting, looking at viewer, rim lighting, simple background, grey background, black turtleneck",
+     "training": "upper body, sitting, looking at viewer, rim lighting, simple background, black turtleneck",
      "training_prose": "A studio portrait of a bearded man in a black turtleneck sitting against a plain grey backdrop, rim light outlining his shoulders.",
      "zeroshot": "short hair, black turtleneck, beard, 1boy, solo, a studio portrait of a bearded man in a black turtleneck sitting against a plain grey backdrop, rim light outlining his shoulders, looking at viewer, upper body, sitting, rim lighting"
     },
@@ -623,6 +635,10 @@
     "raw_tags": "1boy, solo, beard, short hair, black turtleneck, sitting, simple background, grey background, rim lighting, upper body, looking at viewer",
     "raw_prose": "A studio portrait of a bearded man in a black turtleneck sitting against a plain grey backdrop, rim light outlining his shoulders.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -696,8 +712,8 @@
       "setting": "simple background, grey background, beard, short hair, black turtleneck, sitting, upper body",
       "lighting": "rim lighting, beard, short hair, black turtleneck, sitting, upper body",
       "action": "beard, short hair, black turtleneck, sitting, upper body, rim lighting, simple background",
-      "training": "upper body, sitting, looking at viewer, rim lighting, grey background, simple background, black turtleneck",
-      "training_prose": "upper body, sitting, looking at viewer, rim lighting, grey background, simple background, black turtleneck",
+      "training": "upper body, sitting, looking at viewer, rim lighting, simple background, grey background, black turtleneck",
+      "training_prose": "upper body, sitting, looking at viewer, rim lighting, simple background, grey background, black turtleneck",
       "zeroshot": "short hair, black turtleneck, beard, 1boy, solo, looking at viewer, upper body, sitting, rim lighting, simple background"
      }
     },
@@ -724,7 +740,7 @@
       "setting": "simple background, grey background, beard, short hair, black turtleneck, sitting, upper body",
       "lighting": "rim lighting, beard, short hair, black turtleneck, sitting, upper body",
       "action": "beard, short hair, black turtleneck, sitting, upper body, rim lighting, simple background",
-      "training": "upper body, sitting, looking at viewer, rim lighting, simple background, grey background, black turtleneck",
+      "training": "upper body, sitting, looking at viewer, rim lighting, grey background, simple background, black turtleneck",
       "training_prose": "A studio portrait of a bearded man in a black turtleneck sitting against a plain grey backdrop, rim light outlining his shoulders.",
       "zeroshot": "short hair, black turtleneck, beard, 1boy, solo, a studio portrait of a bearded man in a black turtleneck sitting against a plain grey backdrop, rim light outlining his shoulders, looking at viewer, upper body, sitting, rim lighting"
      }
@@ -802,7 +818,7 @@
      "setting": "table, cafe, indoors, window, coffee cup, smile, sitting",
      "lighting": "daylight, coffee cup, smile, sitting, talking, sweater",
      "action": "talking, coffee cup, smile, sitting, sweater, daylight, table",
-     "training": "sitting, smile, talking, sweater, daylight, indoors, cafe, coffee cup",
+     "training": "sitting, smile, sweater, daylight, cafe, indoors, table, coffee cup",
      "training_prose": "Two women chat across a small table in a sunlit cafe, coffee cups between them, soft daylight falling through the window.",
      "zeroshot": "coffee cup, multiple girls, smile, 2girls, sitting, talking, sweater, daylight, two women chat across a small table in a sunlit cafe, coffee cups between them, soft daylight falling through the window, table"
     },
@@ -810,6 +826,10 @@
     "raw_tags": "2girls, multiple girls, sitting, table, cafe, indoors, coffee cup, window, talking, smile, sweater, daylight",
     "raw_prose": "Two women chat across a small table in a sunlit cafe, coffee cups between them, soft daylight falling through the window.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -884,8 +904,8 @@
       "setting": "table, cafe, indoors, window, coffee cup, smile, sitting",
       "lighting": "daylight, coffee cup, smile, sitting, talking, sweater",
       "action": "talking, coffee cup, smile, sitting, sweater, daylight, table",
-      "training": "sitting, smile, talking, sweater, daylight, cafe, table, coffee cup",
-      "training_prose": "sitting, smile, talking, sweater, daylight, cafe, table, coffee cup",
+      "training": "sitting, smile, sweater, daylight, cafe, table, indoors, coffee cup",
+      "training_prose": "sitting, smile, sweater, daylight, cafe, table, indoors, coffee cup",
       "zeroshot": "coffee cup, multiple girls, smile, 2girls, sitting, talking, sweater, daylight, table, cafe"
      }
     },
@@ -912,7 +932,7 @@
       "setting": "table, cafe, indoors, window, coffee cup, smile, sitting",
       "lighting": "daylight, coffee cup, smile, sitting, talking, sweater",
       "action": "talking, coffee cup, smile, sitting, sweater, daylight, table",
-      "training": "sitting, smile, sweater, daylight, table, cafe, indoors, coffee cup",
+      "training": "sitting, smile, talking, sweater, table, indoors, cafe, coffee cup",
       "training_prose": "Two women chat across a small table in a sunlit cafe, coffee cups between them, soft daylight falling through the window.",
       "zeroshot": "coffee cup, multiple girls, smile, 2girls, sitting, talking, sweater, daylight, two women chat across a small table in a sunlit cafe, coffee cups between them, soft daylight falling through the window, table"
      }
@@ -995,7 +1015,7 @@
      "setting": "mountain, lake, outdoors, sky, cloud, tree, scenery",
      "lighting": "golden hour, scenery, reflection, water, mountain",
      "action": "scenery, reflection, water, golden hour, mountain",
-     "training": "golden hour, mountain, lake, outdoors, scenery, reflection, water, golden-hour_light",
+     "training": "golden hour, outdoors, lake, mountain, scenery, reflection, water, golden-hour_light",
      "training_prose": "A still alpine lake reflects snow-capped mountains and pine trees in warm golden-hour light, with no people in the scene.",
      "zeroshot": "no humans, scenery, reflection, water, golden hour, a still alpine lake reflects snow-capped mountains and pine trees in warm golden-hour light, with no people in the scene, mountain, lake"
     },
@@ -1003,6 +1023,10 @@
     "raw_tags": "no humans, scenery, mountain, lake, reflection, outdoors, sky, cloud, golden hour, tree, water",
     "raw_prose": "A still alpine lake reflects snow-capped mountains and pine trees in warm golden-hour light, with no people in the scene.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1099,7 +1123,7 @@
       "setting": "mountain, lake, outdoors, sky, cloud, tree, scenery",
       "lighting": "golden hour, scenery, reflection, water, mountain",
       "action": "scenery, reflection, water, golden hour, mountain",
-      "training": "golden hour, outdoors, lake, scenery, reflection, water, golden-hour_light",
+      "training": "golden hour, mountain, outdoors, scenery, reflection, water, golden-hour_light",
       "training_prose": "A still alpine lake reflects snow-capped mountains and pine trees in warm golden-hour light, with no people in the scene.",
       "zeroshot": "no humans, scenery, reflection, water, golden hour, a still alpine lake reflects snow-capped mountains and pine trees in warm golden-hour light, with no people in the scene, mountain, lake"
      }
@@ -1172,7 +1196,7 @@
      "setting": "kitchen, indoors, knife, vegetables, standing, cooking, cutting board",
      "lighting": "warm lighting, knife, vegetables, standing, cooking, cutting board",
      "action": "cooking, cutting board, knife, vegetables, standing, apron, warm lighting, kitchen",
-     "training": "standing, cutting board, apron, indoors, kitchen, knife, vegetables",
+     "training": "standing, cutting board, cooking, t-shirt, warm lighting, indoors, kitchen, knife",
      "training_prose": "A man in an apron chops vegetables on a wooden cutting board in a warmly lit home kitchen.",
      "zeroshot": "knife, vegetables, 1boy, solo, standing, cutting board, cooking, apron, t-shirt, warm lighting"
     },
@@ -1180,6 +1204,10 @@
     "raw_tags": "1boy, solo, apron, cooking, kitchen, indoors, cutting board, knife, vegetables, standing, warm lighting, t-shirt",
     "raw_prose": "A man in an apron chops vegetables on a wooden cutting board in a warmly lit home kitchen.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1253,8 +1281,8 @@
       "setting": "kitchen, indoors, knife, vegetables, standing, cooking, cutting board",
       "lighting": "warm lighting, knife, vegetables, standing, cooking, cutting board",
       "action": "cooking, cutting board, knife, vegetables, standing, apron, warm lighting, kitchen",
-      "training": "standing, cooking, cutting board, apron, warm lighting, indoors, kitchen, knife",
-      "training_prose": "standing, cooking, cutting board, apron, warm lighting, indoors, kitchen, knife",
+      "training": "standing, cooking, cutting board, apron, t-shirt, warm lighting, indoors, kitchen",
+      "training_prose": "standing, cooking, cutting board, apron, t-shirt, warm lighting, indoors, kitchen",
       "zeroshot": "knife, vegetables, 1boy, solo, standing, cutting board, cooking, apron, t-shirt, warm lighting"
      }
     },
@@ -1281,7 +1309,7 @@
       "setting": "kitchen, indoors, knife, vegetables, standing, cooking, cutting board",
       "lighting": "warm lighting, knife, vegetables, standing, cooking, cutting board",
       "action": "cooking, cutting board, knife, vegetables, standing, apron, warm lighting, kitchen",
-      "training": "standing, cooking, apron, t-shirt, kitchen, indoors, knife, vegetables",
+      "training": "standing, cutting board, apron, t-shirt, warm lighting, kitchen, indoors, knife",
       "training_prose": "A man in an apron chops vegetables on a wooden cutting board in a warmly lit home kitchen.",
       "zeroshot": "knife, vegetables, 1boy, solo, standing, cutting board, cooking, apron, t-shirt, warm lighting"
      }
@@ -1358,7 +1386,7 @@
      "setting": "snow, outdoors, park, tree, beanie, smile, running",
      "lighting": "overcast, beanie, smile, running, winter coat, snow",
      "action": "running, beanie, smile, winter coat, overcast, snow",
-     "training": "smile, running, scarf, winter coat, snow, beanie",
+     "training": "smile, running, winter coat, scarf, overcast, outdoors, park, snow",
      "training_prose": "A girl in a winter coat, scarf and knitted beanie runs through a snowy park under an overcast sky.",
      "zeroshot": "beanie, smile, 1girl, solo, running, winter coat, scarf, overcast, snow, outdoors"
     },
@@ -1366,6 +1394,10 @@
     "raw_tags": "1girl, solo, winter coat, scarf, beanie, running, snow, outdoors, park, tree, overcast, smile",
     "raw_prose": "A girl in a winter coat, scarf and knitted beanie runs through a snowy park under an overcast sky.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1439,8 +1471,8 @@
       "setting": "snow, outdoors, park, tree, beanie, smile, running",
       "lighting": "overcast, beanie, smile, running, winter coat, snow",
       "action": "running, beanie, smile, winter coat, overcast, snow",
-      "training": "smile, running, scarf, winter coat, overcast, park, snow, beanie",
-      "training_prose": "smile, running, scarf, winter coat, overcast, park, snow, beanie",
+      "training": "smile, scarf, overcast, park, snow, outdoors, beanie",
+      "training_prose": "smile, scarf, overcast, park, snow, outdoors, beanie",
       "zeroshot": "beanie, smile, 1girl, solo, running, winter coat, scarf, overcast, snow, outdoors"
      }
     },
@@ -1467,7 +1499,7 @@
       "setting": "snow, outdoors, park, tree, beanie, smile, running",
       "lighting": "overcast, beanie, smile, running, winter coat, snow",
       "action": "running, beanie, smile, winter coat, overcast, snow",
-      "training": "smile, running, scarf, overcast, snow, beanie",
+      "training": "smile, running, scarf, winter coat, overcast, outdoors, beanie",
       "training_prose": "A girl in a winter coat, scarf and knitted beanie runs through a snowy park under an overcast sky.",
       "zeroshot": "beanie, smile, 1girl, solo, running, winter coat, scarf, overcast, snow, outdoors"
      }
@@ -1548,7 +1580,7 @@
      "setting": "rooftop, city, outdoors, group, string lights, evening, standing",
      "lighting": "group, string lights, evening, standing, laughing, rooftop",
      "action": "laughing, group, string lights, evening, standing, rooftop",
-     "training": "standing, laughing, outdoors, city, rooftop, group, string lights, evening",
+     "training": "standing, laughing, rooftop, city, outdoors, group, string lights, evening",
      "training_prose": "A group of friends laugh together on a city rooftop in the evening under strings of warm fairy lights.",
      "zeroshot": "string lights, multiple boys, multiple girls, group, evening, drink, standing, laughing, rooftop, city"
     },
@@ -1556,6 +1588,10 @@
     "raw_tags": "multiple boys, multiple girls, group, laughing, rooftop, string lights, evening, city, outdoors, drink, standing",
     "raw_prose": "A group of friends laugh together on a city rooftop in the evening under strings of warm fairy lights.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1625,8 +1661,8 @@
       "setting": "rooftop, city, outdoors, group, string lights, evening, standing",
       "lighting": "group, string lights, evening, standing, laughing, rooftop",
       "action": "laughing, group, string lights, evening, standing, rooftop",
-      "training": "standing, laughing, city, rooftop, outdoors, group, string lights, evening",
-      "training_prose": "standing, laughing, city, rooftop, outdoors, group, string lights, evening",
+      "training": "standing, laughing, city, outdoors, group, string lights, evening, drink",
+      "training_prose": "standing, laughing, city, outdoors, group, string lights, evening, drink",
       "zeroshot": "string lights, multiple boys, multiple girls, group, evening, drink, standing, laughing, rooftop, city"
      }
     },
@@ -1653,7 +1689,7 @@
       "setting": "rooftop, city, outdoors, group, string lights, evening, standing",
       "lighting": "group, string lights, evening, standing, laughing, rooftop",
       "action": "laughing, group, string lights, evening, standing, rooftop",
-      "training": "standing, laughing, rooftop, outdoors, city, group, string lights, evening",
+      "training": "standing, laughing, city, rooftop, outdoors, group, string lights, evening",
       "training_prose": "A group of friends laugh together on a city rooftop in the evening under strings of warm fairy lights.",
       "zeroshot": "string lights, multiple boys, multiple girls, group, evening, drink, standing, laughing, rooftop, city"
      }
@@ -1729,14 +1765,17 @@
      "setting": "vintage car, road, desert, outdoors, sky, day",
      "lighting": "day, sunlight, shadow, car",
      "action": "day, car",
-     "training": "day, sunlight, road, vintage car",
-     "training_prose": "day, sunlight, road, vintage car",
+     "training": "sunlight, day, road, vintage car",
+     "training_prose": "sunlight, day, road, vintage car",
      "zeroshot": "no humans, day, sunlight, vintage car, road"
     },
     "selected_category": "identity",
     "raw_tags": "no humans, car, vintage car, road, desert, outdoors, sky, day, sunlight, shadow",
     "raw_prose": "",
     "backend_name": "wd14",
+    "backends": {
+     "tag": "wd14"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1867,6 +1906,9 @@
     "raw_tags": "",
     "raw_prose": "A young woman in glasses and a cardigan sits reading a book in a quiet library, lit by a green desk lamp.",
     "backend_name": "florence2",
+    "backends": {
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -1960,7 +2002,7 @@
      "setting": "rain, street, city, outdoors, umbrella, blue hour, standing",
      "lighting": "blue hour, standing, holding umbrella, trench coat, rain",
      "action": "holding umbrella, blue hour, standing, trench coat, rain",
-     "training": "standing, holding umbrella, rain, city, street, blue hour",
+     "training": "standing, holding umbrella, city, rain, street, blue hour",
      "training_prose": "A woman in a beige trench coat stands holding an umbrella on a rainy street during the blue hour.",
      "zeroshot": "blue hour, 1girl, solo, standing, holding umbrella, trench coat, rain, street, city"
     },
@@ -1968,6 +2010,10 @@
     "raw_tags": "1girl, solo, trench coat, umbrella, holding umbrella, standing, rain, street, blue hour, city, outdoors",
     "raw_prose": "A woman in a beige trench coat stands holding an umbrella on a rainy street during the blue hour.",
     "backend_name": "hybrid",
+    "backends": {
+     "tag": "wd14",
+     "prose": "florence2"
+    },
     "profile": {
      "target_style": "photo",
      "target_category": "identity",
@@ -2040,8 +2086,8 @@
       "setting": "rain, street, city, outdoors, umbrella, blue hour, standing",
       "lighting": "blue hour, standing, holding umbrella, trench coat, rain",
       "action": "holding umbrella, blue hour, standing, trench coat, rain",
-      "training": "standing, holding umbrella, trench coat, city, blue hour",
-      "training_prose": "standing, holding umbrella, trench coat, city, blue hour",
+      "training": "standing, holding umbrella, city, rain, street, blue hour",
+      "training_prose": "standing, holding umbrella, city, rain, street, blue hour",
       "zeroshot": "blue hour, 1girl, solo, standing, holding umbrella, trench coat, rain, street, city"
      }
     },
@@ -2068,7 +2114,7 @@
       "setting": "rain, street, city, outdoors, umbrella, blue hour, standing",
       "lighting": "blue hour, standing, holding umbrella, trench coat, rain",
       "action": "holding umbrella, blue hour, standing, trench coat, rain",
-      "training": "standing, holding umbrella, trench coat, street, rain, city, blue hour",
+      "training": "standing, holding umbrella, trench coat, rain, street, blue hour",
       "training_prose": "A woman in a beige trench coat stands holding an umbrella on a rainy street during the blue hour.",
       "zeroshot": "blue hour, 1girl, solo, standing, holding umbrella, trench coat, rain, street, city"
      }

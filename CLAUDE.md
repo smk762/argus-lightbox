@@ -61,7 +61,7 @@ Each rule names what checks it. A new rule gets a check, not just a row; one abo
 
 ## Conventions & gotchas
 
-- **`index.json` version** is currently `1.2`: an additive change is a minor bump, a breaking one a major.
+- **`index.json` version** is currently `1.3`: an additive change is a minor bump, a breaking one a major.
 - **A checked LLM rewrite** is stored as `caption.refine` and is not `explain.drift`; drift means the current assembly disagrees with the recorded caption.
 - **Unclassified tags** that miss the hint list are still facets: a known gap goes under its category, the rest under `detail`. The lists are `facet_lists.example.json`; `FACET_LISTS_JSON` replaces that file.
 - **The tape reader talks SQL to the lineage schema directly** (like lens's replay backend) and imports cortex only for the blob store, behind the `[tape]` extra.

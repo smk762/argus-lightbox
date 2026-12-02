@@ -218,9 +218,13 @@ def fixture_records() -> Iterator[SourceRecord]:
             k: caption[k]
             for k in ("final_caption", "caption_variants", "selected_category", "raw_tags", "raw_prose", "backend_name")
         }
+        # The stages lens 0.17 records in metadata.backends. No model ran, so no model ids.
+        backends = {
+            side: name for side, name in (("tag", "wd14"), ("prose", "florence2")) if scene.backend in ("hybrid", name)
+        }
         yield SourceRecord(
             uri=f"fixture://{scene.slug}",
-            caption={**caption, "profile": profile, "version": 1},
+            caption={**caption, "backends": backends, "profile": profile, "version": 1},
             load_bytes=lambda scene=scene: _draw(scene),
             provenance={"source": "synthetic fixture", "license": "CC0-1.0", "title": scene.slug.replace("-", " ")},
         )

@@ -28,7 +28,7 @@ from lightbox_bake.index import (
     renditions_present,
     write_gallery,
 )
-from lightbox_bake.sources import SourceRecord, refine_record
+from lightbox_bake.sources import SourceRecord, backends_record, refine_record
 
 # Same set lens's filesystem connector walks, plus ``.tif`` (common on cameras;
 # the upload endpoint captions bytes, so the suffix only decides what we send).
@@ -99,6 +99,9 @@ def caption_record(payload: dict[str, Any]) -> dict[str, Any]:
     refine = refine_record(payload)
     if refine is not None:
         record["refine"] = refine
+    backends = backends_record(payload)
+    if backends is not None:
+        record["backends"] = backends
     return record
 
 
@@ -205,6 +208,8 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
     stored = {k: caption[k] for k in _CAPTION_FIELDS}
     if isinstance(caption.get("refine"), dict):
         stored["refine"] = caption["refine"]
+    if isinstance(caption.get("backends"), dict):
+        stored["backends"] = caption["backends"]
     tmp.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
     tmp.replace(dest)
 

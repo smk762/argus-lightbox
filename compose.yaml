@@ -19,7 +19,7 @@
 #
 # Default caption is hybrid. RAM++ supplies photo tags in this container, and
 # the sentence comes from Florence, or from Ollama / ComfyUI when a model is
-# named. WD14 is not loaded. The image is pinned to argus-lens 0.16.0
+# named. WD14 is not loaded. The image is pinned to argus-lens 0.17.0
 # (LENS_TAG overrides it). Finished captions are rewritten with qwen3:8b on
 # OLLAMA_URL. ARGUS_REFINE=off keeps the assembled caption. With no Ollama
 # URL, refinement stays off. WD14 remains the booru / anime opt-in:
@@ -39,7 +39,7 @@ name: argus-lightbox
 
 services:
   lens:
-    image: ghcr.io/smk762/argus-lens:${LENS_TAG:-0.16.0}
+    image: ghcr.io/smk762/argus-lens:${LENS_TAG:-0.17.0}
     # How the suite finds this service (argus-cortex#212): argus-iris's node agents read these
     # labels and list it in the suite directory as peer "lens". The port is the one lens listens
     # on in this stack (docker/lens-backend.sh starts it on 8100, not the image's 8080).

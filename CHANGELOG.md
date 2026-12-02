@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-`index.json` has its own contract version (currently `1.2`), documented in `bake/src/lightbox_bake/index.py`.
+`index.json` has its own contract version (currently `1.3`), documented in `bake/src/lightbox_bake/index.py`.
 
 ## [Unreleased]
 
@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `compose.yaml` labels the lens container for the suite directory (smk762/argus-cortex#212): `argus.peer: lens`, `argus.service: argus-lens`, `argus.health: /health` and `argus.port: "8100"`, with `ARGUS_PEER=lens` in its environment. argus-iris's node agents read the labels; nothing else does, so a host without iris is unaffected. The lightbox container is the UI and carries none.
 - The lens container mounts the suite settings directory, `/etc/argus:/etc/argus:ro`, with `group_add: ["8120"]` (argus-cortex 0.17, ADR-0009, smk762/argus-cortex#243), so lens reads `/etc/argus/suite.env`. `compose.gpu.yaml` inherits both. A host without the directory still starts. It also passes `LENS_OCR_URL`, `ARGUS_OCR_URL`, `LENS_POSE_URL` and `ARGUS_PUPPET_URL` through; blank values fall through to the file (#59).
+- The Caption tab's "Captioned by" line names the tag and prose models and the prompt preset lens recorded, for example "tags by … (ram), prose by qwen3-vl:8b-instruct (openai-compat) with the "straightforward" prompt preset". The bake carries lens 0.17's `metadata.backends` (smk762/argus-lens#188) into each photo as `caption.backends`, keeping only lens's five fields. That's `index.json` **1.3**, an additive change. A caption from an older lens shows only the backend name, as before. Closes item 3 of #21.
 - `OLLAMA_URL` and `COMFYUI_URL` fall back to the suite-wide `ARGUS_OLLAMA_URL` and `ARGUS_COMFYUI_URL` (smk762/argus-cortex#209). `ARGUS_OLLAMA_URL` adds the same `qwen3-8b` suffix to the caption cache key. `docker/lens-backend.sh` treats `off` or `none` as unset (#59).
 
 ### Changed
 
-- `compose.yaml` pins argus-lens **0.16.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
+- `compose.yaml` pins argus-lens **0.17.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract, and records which models made each caption. The bake requires argus-lens 0.17.0. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
 - The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
 - The lightbox container in `compose.yaml` is marked `# nosemgrep: service-peer-label` (the gallery UI, not a suite peer), so argus-ci's `service-peer-label` rule passes.
 

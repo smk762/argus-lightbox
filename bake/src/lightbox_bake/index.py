@@ -3,7 +3,7 @@
 Shape (``version`` 1.x)::
 
     {
-      "version": "1.2", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
+      "version": "1.3", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
       "lens_version": "0.7.0", "categories": ["identity", ...],
       "queue": 12,   # optional; folder bakes only. Images not yet captioned. 0 when the bake finished.
       "caption_params": {...},  # optional (1.1); the run settings every photo's caption was recorded with
@@ -15,6 +15,8 @@ Shape (``version`` 1.x)::
         "caption":  CaptionResult fields (final_caption, caption_variants, raw_tags, raw_prose,
                     backend_name, selected_category) + profile, version,
                     optional refine {model, accepted, skipped}             # as recorded
+                    optional backends {tag, tag_model, prose, prose_model, prompt_preset}
+                                       # (1.3) lens 0.17+'s metadata.backends, null sides left out
         "explain":  {buckets, compaction_notes, subjects, drift},          # recomposed
         "compare":  {tags|prose|hybrid: {final_caption, caption_variants}} # when both raw outputs exist
         "facets":   {category: [terms], "people": [...]},

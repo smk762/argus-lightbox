@@ -62,6 +62,25 @@ def _provenance(asset_meta: dict[str, Any] | None, uri: str) -> dict[str, Any]:
     return {k: html.unescape(v) if isinstance(v, str) else v for k in _PROVENANCE_KEYS if (v := meta.get(k))}
 
 
+_BACKENDS_KEYS = ("tag", "tag_model", "prose", "prose_model", "prompt_preset")
+
+
+def backends_record(payload: dict[str, Any]) -> dict[str, str] | None:
+    """Which models made the caption: lens 0.17's ``metadata.backends``, on the wire or from our cache.
+
+    Only lens's five string fields are kept; a ``null`` side is left out. Lens never records a base URL,
+    a key or custom prompt text here, and nothing else from the payload is copied.
+    """
+    raw = payload.get("backends")
+    if not isinstance(raw, dict):
+        metadata = payload.get("metadata")
+        raw = metadata.get("backends") if isinstance(metadata, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    record = {key: value for key in _BACKENDS_KEYS if isinstance(value := raw.get(key), str) and value}
+    return record or None
+
+
 def refine_record(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Keep the rewrite lens recorded, whether it arrived on the wire or from our cache.
 
@@ -162,6 +181,8 @@ def tape_records(pg_url: str, *, dataset: str | None = None, limit: int | None =
         # Lens records a checked rewrite in CaptionResult.metadata["refine"]; cortex keeps it in caption.metadata.
         if (refine := refine_record({"metadata": caption_meta})) is not None:
             caption["refine"] = refine
+        if (backends := backends_record({"metadata": caption_meta})) is not None:
+            caption["backends"] = backends
         yield SourceRecord(
             uri=uri,
             sha256=sha256,
