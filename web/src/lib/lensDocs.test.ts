@@ -92,11 +92,14 @@ describe("captioned by, from recorded data", () => {
     expect(lensSource(index.lens_version).release).toBe(true);
   });
 
-  it("tape: the refine model lens recorded", () => {
+  it("tape: the models and refine model lens recorded", () => {
     const index = load("data-tape");
     const by = captionedBy(index.photos[0].caption, index.lens_version);
-    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: "qwen3:4b-instruct" });
-    expect(refineSummary(by)).toBe("refined by qwen3:4b-instruct");
+    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: "qwen3:8b" });
+    expect(refineSummary(by)).toBe("refined by qwen3:8b");
+    expect(stagesSummary(by)).toBe(
+      'tags by xinyu1205/recognize-anything-plus-model (ram), prose by qwen3-vl:8b-instruct (openai-compat) with the "straightforward" prompt preset',
+    );
   });
 
   it("says when a rewrite was rejected or skipped", () => {
