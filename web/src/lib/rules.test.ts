@@ -1,4 +1,4 @@
-// Must-nevers from CLAUDE.md that are about code shape: colours come from tokens, no text is smaller than
+// Must-nevers from INVARIANTS.md that are about code shape: colours come from tokens, no text is smaller than
 // 12 px, and the explain view never reads CaptionResult.removed_phrases.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
