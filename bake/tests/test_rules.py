@@ -1,4 +1,4 @@
-"""Checks for the must-never rules in CLAUDE.md that no behaviour test covered."""
+"""Checks for the must-never rules in INVARIANTS.md that no behaviour test covered."""
 
 from __future__ import annotations
 

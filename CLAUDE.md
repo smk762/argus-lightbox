@@ -23,29 +23,13 @@ Not checked out? Read https://github.com/smk762/argus-cortex/blob/main/SUITE.md
 
 ## Must never happen
 
-Each rule names what checks it. A new rule gets a check, not just a row; one about code shape (a banned import or API) can go in argus-ci's suite-rules catalogue instead.
+The rules a check enforces moved to [INVARIANTS.md](INVARIANTS.md). The one gap no check fully covers is below.
+
+## Must never happen (gaps)
 
 | Must never happen | Enforced by |
 |---|---|
-| GPS reaches the published output | `test_bake::test_exif_is_normalised_and_never_includes_gps` |
-| A rendition carries source metadata (EXIF, XMP, ICC, IPTC) | `test_rules::test_renditions_carry_no_source_metadata` |
-| The photo folder's path appears in the published index | `test_folder::test_folder_bake_caches_captions_and_hides_the_path` |
-| Folder mode writes into the photo folder | Same test (snapshots the folder before and after); `:ro` mount in `compose.yaml` |
-| `serve.py` serves a file outside its root | `test_folder::test_serve_uses_baked_data_and_refuses_traversal`, `test_serve_does_not_follow_a_directory_index_out_of_root` |
-| Rating, sexual or minor-related tags become facets | `test_bake::test_unclassified_ordinary_tags_are_filterable_and_sexual_tags_are_not` |
-| `caption` is overwritten with recomposed output (disagreement sets `explain.drift` instead) | `test_rules::test_the_recorded_caption_is_published_even_when_recomposition_disagrees` |
-| `caption` renames lens's `CaptionResult` fields (`final_caption`, `caption_variants`, `raw_tags`, `raw_prose`, `backend_name`, `selected_category`) | `test_folder::test_caption_record_keeps_wire_fields_and_rejects_a_bare_error` |
-| The explain view reads `CaptionResult.removed_phrases` (it over-reports for a single variant; `explain.ts` traces per variant from the buckets) | `rules.test.ts` |
-| The committed fixture (`web/public/data/`) differs from what the bake writes | `lightbox-bake fixture --check` (CI `bake` job, `make check`); ignores `generated_at` and lens's random `training` variants |
-| `index.json` changes shape in only one of `bake/.../index.py` and `web/src/lib/types.ts`, or a breaking change keeps the major | Partial: `lib.test.ts` reads the committed fixture through `checkIndex()`, which refuses a new major, and the fixture check keeps that fixture current. Nothing diffs the two type definitions. |
-| The fixture looks like real data | `test_rules::test_the_fixture_stays_obviously_synthetic` (`provenance.source = "synthetic fixture"`); the "Sample data" badge is in `Lightbox.tsx` |
-| The bake imports lens's server or CLI internals, or anything from cortex but the blob store | `test_rules::test_bake_imports_no_lens_server_internals_and_only_cortex_blobs` |
-| A file in `web/vendor/dh/` is edited here | CI `dh-shared`; `shared.test.ts` for the strip |
-| A raw colour outside the `--dh-accent`/`--dh-on-accent` override, or text below 12 px | `rules.test.ts` |
-| Inline `<script>`, `<style>`, `dangerouslySetInnerHTML` or `next/script` | ESLint (`react/no-danger`, `no-restricted-syntax`, `no-restricted-imports` in `eslint.config.mjs`) |
-| An inline `style` attribute or `<style>` in exported HTML (`style-src 'self'`) | `csp.mjs` fails the build; `csp.test.ts` |
-| A third-party origin in the CSP (only the baked-data origin, for `connect-src`/`img-src`, and Cloudflare's Web Analytics script in `script-src`) | `csp.test.ts` |
-| `main` carries a commit `dev` lacks (other than a release merge with `dev`'s tree) | CI `main-not-ahead` |
+| `index.json` changes shape in only one of `bake/.../index.py` and `web/src/lib/types.ts`, or a breaking change keeps the major | **Partial**: `lib.test.ts` reads the committed fixture through `checkIndex()`, which refuses a new major, and the fixture check keeps that fixture current. Nothing diffs the two type definitions. |
 
 ## Layout
 
@@ -73,7 +57,7 @@ Each rule names what checks it. A new rule gets a check, not just a row; one abo
 - **Prerender:** with `LIGHTBOX_PRERENDER=1` (`make pages`) the first grid page, counts and lens version are baked into the HTML, and the client fetches `list.json` and `detail/<id>.json`. Without it (`make build`, Docker) pages read `index.json` at runtime, because a folder gallery rewrites it while it captions. Per-photo colours are set through the CSSOM after hydration, never in the HTML.
 - **CSP** is generated at build time with hashes of Next's inline scripts and a Trusted Types `default` policy that only accepts same-origin `/_next/static/**.js` URLs (Turbopack's chunk loader assigns strings to `script.src`). Adding a third-party origin means changing `csp.mjs` and its test; check a built page for `securitypolicyviolation` events. `next dev` runs without it.
 - **View Transition:** opening a photo morphs the thumbnail (`photo-hero`). `PhotoDetail` calls `showModal()` in a layout effect so the dialog is showing inside the `flushSync`. Keep it that way.
-- `react-hooks/refs` lint is on, so don't read refs during render. Python: ruff 0.15.16, line-length 120, py311.
+- `react-hooks/refs` lint is on, so don't read refs during render.
 
 ## Branches
 
