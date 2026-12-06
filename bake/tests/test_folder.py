@@ -479,6 +479,21 @@ def test_lens_url_must_be_http(tmp_path) -> None:
             wait_until_ready(url, timeout_s=0.1)
 
 
+def test_lens_requests_cannot_open_non_http_urls(tmp_path) -> None:
+    """Even past the URL check (a redirect from lens), the opener has no file, ftp or data handler."""
+    import urllib.error
+
+    import pytest
+
+    from lightbox_bake.folder import _OPENER
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not for lens")
+    for url in (secret.as_uri(), "ftp://example.invalid/x", "data:text/plain,hi"):
+        with pytest.raises(urllib.error.URLError, match="unknown url type"):
+            _OPENER.open(url, timeout=1)
+
+
 def test_folder_rejects_a_limit_below_one_before_contacting_lens(tmp_path, monkeypatch, capsys) -> None:
     import pytest
 

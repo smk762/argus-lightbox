@@ -58,6 +58,29 @@ class LensError(Exception):
     """Lens responded, but not with a caption for this image."""
 
 
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """An opener with only the http(s) handlers.
+
+    The default opener also opens ``file://``, ``ftp://`` and ``data:`` URLs, and follows a redirect to
+    ``ftp://``. ``_lens_endpoint`` checks the URL we start from; this covers wherever lens redirects us.
+    """
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPRedirectHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.UnknownHandler(),  # without it, an unhandled scheme returns None rather than raising
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _http_only_opener()
+
+
 def iter_images(root: Path, *, recursive: bool = True) -> list[Path]:
     """Image files under *root*, skipping dotfiles and dot-directories."""
     if not root.is_dir():
@@ -232,7 +255,7 @@ def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> N
     last = "no response"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(health, timeout=5) as response:
+            with _OPENER.open(health, timeout=5) as response:
                 if response.status == 200:
                     return
                 last = f"HTTP {response.status}"
@@ -279,7 +302,7 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=_CAPTION_TIMEOUT_S) as response:
+        with _OPENER.open(request, timeout=_CAPTION_TIMEOUT_S) as response:
             payload = json.load(response)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
