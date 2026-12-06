@@ -16,7 +16,7 @@ from lightbox_bake.explain import CATEGORIES, explain
 from lightbox_bake.fixture import SCENES, fixture_records
 from lightbox_bake.images import THUMB_MAX, THUMB_WIDTHS, render
 from lightbox_bake.index import CaptionChoiceError, build_index, choose_final_caption, regenerate_thumbs, write_gallery
-from lightbox_bake.sources import SourceRecord, tape_records
+from lightbox_bake.sources import _TAPE_SQL, SourceRecord, tape_records
 
 
 def _jpeg(exif: Image.Exif | None = None) -> bytes:
@@ -290,8 +290,8 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("argus_cortex.store.open_blob_store", lambda: NullBlobs())
 
     [record] = tape_records("postgresql://x", dataset="demo", limit=5)
-    assert "dataset_membership" in executed["sql"] and executed["params"] == ["demo"]
-    assert executed["sql"].rstrip().endswith("LIMIT 5")
+    # One constant query whatever the arguments: the dataset and the limit only ever travel as bind parameters.
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {"dataset": "demo", "limit": 5}
     assert record.provenance == {"license": "CC0-1.0", "author": "Ada"}
     assert record.caption["selected_category"] == "wardrobe"
     assert record.caption["caption_variants"] == {"identity": "final"}
@@ -307,7 +307,13 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     assert record.params == {"prose_prompt": "straightforward"}
 
     list(tape_records("postgresql://x", limit=0))  # zero means none, not "no limit"
-    assert executed["sql"].rstrip().endswith("LIMIT 0")
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {"dataset": None, "limit": 0}
+
+    list(tape_records("postgresql://x", dataset="x'); DROP TABLE caption; --"))
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {
+        "dataset": "x'); DROP TABLE caption; --",
+        "limit": None,
+    }
 
 
 def test_build_index_records_params_only_when_every_photo_agrees(tmp_path) -> None:

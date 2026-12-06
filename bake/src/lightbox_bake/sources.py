@@ -33,7 +33,8 @@ class SourceRecord:
     params: dict[str, Any] = field(default_factory=dict)
 
 
-# Latest caption per asset; optionally restricted to one curated dataset.
+# Latest caption per asset; optionally restricted to one curated dataset. A constant query: the dataset and the
+# limit are bind parameters, and a NULL dataset or LIMIT means "all".
 _TAPE_SQL = """
     SELECT DISTINCT ON (a.id)
            a.uri, a.sha256, a.metadata,
@@ -41,8 +42,10 @@ _TAPE_SQL = """
            c.backend, c.profile, c.version, c.metadata, c.params
     FROM source_asset a
     JOIN caption c ON c.asset_id = a.id
-    {where}
+    WHERE %(dataset)s::text IS NULL
+       OR c.id IN (SELECT caption_id FROM dataset_membership WHERE dataset = %(dataset)s::text)
     ORDER BY a.id, c.version DESC, c.created_at DESC
+    LIMIT %(limit)s
 """
 
 # Provenance keys worth showing (quarry records licence/source/author on the asset).
@@ -134,16 +137,12 @@ def tape_records(pg_url: str, *, dataset: str | None = None, limit: int | None =
         raise SystemExit("reading the tape needs the [tape] extra: uv pip install -e 'bake[tape]'") from exc
 
     blobs = open_blob_store()  # no-op store when CORTEX_S3_* is unset; then local uris are the only source
-    where, params = "", []
-    if dataset:
-        where = "WHERE c.id IN (SELECT caption_id FROM dataset_membership WHERE dataset = %s)"
-        params.append(dataset)
     if limit is not None and limit < 0:
         raise ValueError("limit must not be negative")
-    sql = _TAPE_SQL.format(where=where) + (f" LIMIT {int(limit)}" if limit is not None else "")
+    params = {"dataset": dataset or None, "limit": None if limit is None else int(limit)}
 
     with psycopg.connect(pg_url) as conn, conn.cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(_TAPE_SQL, params)
         rows = cur.fetchall()
 
     for (
