@@ -25,5 +25,6 @@ The records below were backfilled from CLAUDE.md, the CHANGELOG, the first commi
 | [0010](0010-index-json-is-a-versioned-contract-tested-through-the-fixture.md) | `index.json` is a versioned contract, and the committed fixture tests both sides of it | accepted | 2026-10-25 |
 | [0011](0011-a-strict-hash-based-csp-with-trusted-types-generated-at-build.md) | Generate a strict hash-based CSP with Trusted Types at build time | accepted | 2026-11-12 |
 | [0012](0012-prerender-and-split-the-index-only-for-the-hosted-demo.md) | Prerender and split the index only for the hosted demo | accepted | 2026-11-14 |
+| [0013](0013-run-the-image-as-uid-1000-and-hand-it-the-cache-volume.md) | Run the image as uid 1000, and give it the cache volume from a one-shot root service | proposed | 2026-12-06 |
 
 `0000-template.md` is the template, not a decision.
