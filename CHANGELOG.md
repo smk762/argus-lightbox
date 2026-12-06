@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - `compose.yaml` pins argus-lens **0.17.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract, and records which models made each caption. The bake requires argus-lens 0.17.0. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
 - The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
 - The lightbox container in `compose.yaml` is marked `# nosemgrep: service-peer-label` (the gallery UI, not a suite peer), so argus-ci's `service-peer-label` rule passes.
