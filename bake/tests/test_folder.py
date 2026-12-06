@@ -465,6 +465,40 @@ def test_unreachable_lens_is_a_lens_error(tmp_path) -> None:
         caption_file(f"http://127.0.0.1:{port}", tmp_path / "a.jpg", _jpeg())
 
 
+def test_lens_url_must_be_http(tmp_path) -> None:
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file, wait_until_ready
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not for lens")
+    for url in (f"file://{secret}", "ftp://example.invalid", "lens:8100"):
+        with pytest.raises(LensError, match="http"):
+            caption_file(url, tmp_path / "a.jpg", _jpeg())
+        with pytest.raises(SystemExit, match="http"):
+            wait_until_ready(url, timeout_s=0.1)
+
+
+def test_folder_rejects_a_limit_below_one_before_contacting_lens(tmp_path, monkeypatch, capsys) -> None:
+    import pytest
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg())
+
+    def _refuse(*_args, **_kwargs):
+        raise AssertionError("lens must not be contacted")
+
+    monkeypatch.setattr("lightbox_bake.folder.wait_until_ready", _refuse)
+    monkeypatch.setattr("lightbox_bake.folder.caption_file", _refuse)
+    for limit in ("-1", "0"):
+        with pytest.raises(SystemExit) as exc:
+            main(["folder", "--photos", str(photos), "--out", str(tmp_path / "out"), "--limit", limit])
+        assert exc.value.code == 2  # a usage error, like tape's
+        assert "--limit must be a positive number" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_a_file_that_cannot_be_hashed_keeps_its_cached_caption(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
     photos = tmp_path / "photos"

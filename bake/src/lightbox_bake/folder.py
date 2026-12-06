@@ -19,6 +19,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from lightbox_bake.index import (
     BakeStats,
@@ -214,9 +215,19 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
     tmp.replace(dest)
 
 
+def _lens_endpoint(lens_url: str, path: str) -> str:
+    """``lens_url`` + ``path``, refusing anything but http(s): urllib would otherwise open file:// and ftp:// too."""
+    if urlparse(lens_url).scheme not in ("http", "https"):
+        raise LensError(f"the lens URL must start with http:// or https://, not {lens_url!r}")
+    return lens_url.rstrip("/") + path
+
+
 def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> None:
     """Block until ``GET /health`` succeeds. The first caption is what loads the model."""
-    health = lens_url.rstrip("/") + "/health"
+    try:
+        health = _lens_endpoint(lens_url, "/health")
+    except LensError as exc:
+        raise SystemExit(str(exc)) from exc
     deadline = time.monotonic() + timeout_s
     last = "no response"
     while time.monotonic() < deadline:
@@ -262,7 +273,7 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
     """Upload one image to ``POST /caption`` and return the index caption record."""
     body, content_type = _multipart(path.name, data, _MIME.get(path.suffix.lower(), "application/octet-stream"))
     request = urllib.request.Request(
-        lens_url.rstrip("/") + "/caption",
+        _lens_endpoint(lens_url, "/caption"),
         data=body,
         headers={"Content-Type": content_type},
         method="POST",
