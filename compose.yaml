@@ -117,6 +117,17 @@ services:
       start_period: 90s
     restart: unless-stopped
 
+  # The lightbox image runs as uid 1000. A lightbox-cache volume written by an older image that ran
+  # as root holds root-owned captions and renditions, which that user can't replace or delete. This
+  # gives everything in the volume not already uid 1000's to it, then exits; lightbox starts after it.
+  lightbox-cache-owner:  # nosemgrep: service-peer-label  one-shot: gives the cache volume to the lightbox image's user, then exits
+    image: python:3.12-slim-bookworm
+    user: root
+    volumes:
+      - lightbox-cache:/var/lib/lightbox
+    restart: "no"
+    command: ["sh", "-c", "find /var/lib/lightbox ! -user 1000 -exec chown 1000:1000 {} +"]
+
   lightbox:  # nosemgrep: service-peer-label  the gallery UI, not a suite service (its /health is not ServiceHealth)
     build:
       context: .
@@ -146,6 +157,8 @@ services:
     depends_on:
       lens:
         condition: service_healthy
+      lightbox-cache-owner:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
