@@ -86,8 +86,11 @@ services:
       LENS_POSE_URL: ${LENS_POSE_URL:-}
       ARGUS_PUPPET_URL: ${ARGUS_PUPPET_URL:-}
     entrypoint: ["/bin/sh", "/lens-backend.sh"]
+    # Loopback only: lightbox reaches lens as http://lens:8100 on the compose network, and POST /caption
+    # has no authentication and spends whatever provider keys are set. LENS_BIND=0.0.0.0 publishes it
+    # on every interface (another host's suite service calling it); firewall the port if you do.
     ports:
-      - "${LENS_PORT:-8100}:8100"
+      - "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"
     volumes:
       - lens-models:/cache
       - ./docker/lens-backend.sh:/lens-backend.sh:ro,z
@@ -133,8 +136,10 @@ services:
       context: .
       args:
         NEXT_PUBLIC_DEFAULT_CAPTION: ${NEXT_PUBLIC_DEFAULT_CAPTION:-zeroshot}
+    # Loopback only: the gallery serves the whole photo folder with no authentication. LIGHTBOX_BIND=0.0.0.0
+    # opens it to the LAN; put an authenticating reverse proxy in front instead where you can.
     ports:
-      - "${PORT:-3000}:3000"
+      - "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"
     environment:
       LENS_URL: http://lens:8100
       PHOTOS_DIR: /photos
@@ -145,7 +150,9 @@ services:
       # as a 0.10 rewrite. ARGUS_REFINE=off is its own suffix.
       # ARGUS_OLLAMA_URL adds the same suffix, since lens falls back to it (both set: it appears
       # twice, which Compose can't avoid; that profile is simply captioned once more).
-      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-ram}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}}
+      # The ARGUS_REFINE_* and ARGUS_OPENAI_COMPAT_* settings that change a caption are appended raw;
+      # the bake hashes the key, so a URL or a prompt in it is fine. Unset, they add nothing.
+      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-ram}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}${ARGUS_REFINE_BASE_URL:-}${ARGUS_REFINE_MODEL:-}${ARGUS_REFINE_VARIANTS:-}${ARGUS_REFINE_IMAGE:-}${ARGUS_OPENAI_COMPAT_MODEL:-}${ARGUS_OPENAI_COMPAT_PROMPT:-}}
       # The mount below is the example file unless FACET_LISTS_JSON names another one.
       FACET_LISTS_JSON: /facet_lists.json
     volumes:

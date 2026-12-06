@@ -9,10 +9,12 @@ needs the raw tags and prose). Nothing is written back next to the originals.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -194,10 +196,24 @@ def remember_caption_choice(cache: Path, sha256: str, *, final_caption: str, sel
         return False
     payload["final_caption"] = final_caption
     payload["selected_category"] = selected_category
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    _replace_json(path, payload)
     return True
+
+
+def _replace_json(dest: Path, payload: dict[str, Any]) -> None:
+    """Write *payload* to *dest* through a temp file of its own, so two writers of one hash never share a temp file.
+
+    The temp name ends in ``.tmp``, so :func:`prune_cache` never mistakes a leftover one for a caption.
+    """
+    fd, name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+        tmp.replace(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> None:
@@ -205,14 +221,12 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
         return
     cache.mkdir(parents=True, exist_ok=True)
     dest = _cache_file(cache, sha256)
-    tmp = dest.with_suffix(".json.tmp")
     stored = {k: caption[k] for k in _CAPTION_FIELDS}
     if isinstance(caption.get("refine"), dict):
         stored["refine"] = caption["refine"]
     if isinstance(caption.get("backends"), dict):
         stored["backends"] = caption["backends"]
-    tmp.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(dest)
+    _replace_json(dest, stored)
 
 
 def _lens_endpoint(lens_url: str, path: str) -> str:
@@ -290,6 +304,8 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
         raise LensError(f"lens connection failed: {exc}") from exc
     except ValueError as exc:  # a 200 that is not JSON (a proxy error page)
         raise LensError(f"lens response was not JSON: {exc}") from exc
+    except http.client.HTTPException as exc:  # a malformed status line, or a body cut short (IncompleteRead)
+        raise LensError(f"lens sent a broken HTTP response: {exc!r}") from exc
     if not isinstance(payload, dict):
         raise LensError("lens response was not a JSON object")
     return caption_record(payload)

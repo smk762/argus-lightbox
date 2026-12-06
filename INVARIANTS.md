@@ -12,6 +12,7 @@ suite-rules catalogue instead.
 | A rendition carries source metadata (EXIF, XMP, ICC, IPTC) | `test_rules::test_renditions_carry_no_source_metadata` |
 | The photo folder's path appears in the published index | `test_folder::test_folder_bake_caches_captions_and_hides_the_path` |
 | Folder mode writes into the photo folder | Same test (snapshots the folder before and after); `:ro` mount in `compose.yaml` |
+| Compose publishes the gallery or lens beyond loopback by default (no login on either; `POST /caption` spends keys) | `test_rules::test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise` |
 | `serve.py` serves a file outside its root | `test_folder::test_serve_uses_baked_data_and_refuses_traversal`, `test_serve_does_not_follow_a_directory_index_out_of_root` |
 | Rating, sexual or minor-related tags become facets | `test_bake::test_unclassified_ordinary_tags_are_filterable_and_sexual_tags_are_not` |
 | `caption` is overwritten with recomposed output (disagreement sets `explain.drift` instead) | `test_rules::test_the_recorded_caption_is_published_even_when_recomposition_disagrees` |

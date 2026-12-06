@@ -44,9 +44,10 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The vendored Dragonhound shared layer (web/vendor/dh/): fails if a copy was edited here, or no
-  # longer matches the published v1 source. A newer upstream version is a warning: re-sync from
-  # dragonhound-site with scripts/sync-shared.mjs.
+  # The vendored Dragonhound shared layer (web/vendor/dh/): fails if a copy was edited here, checked
+  # against the manifest committed beside it, so the result depends only on this commit. The live v1
+  # source is compared too, but only as information: a newer upstream, or dragonhound.dev being down,
+  # does not fail the job. Re-sync from dragonhound-site with scripts/sync-shared.mjs.
   dh-shared:
     runs-on: ubuntu-latest
     steps:
@@ -54,7 +55,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node web/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
+      - run: node web/vendor/dh/sync-shared.mjs --check .
+      - name: Compare with the published v1 source (informational)
+        continue-on-error: true
+        run: node web/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
   # main never carries work dev lacks. The one exception is a release merge commit whose tree is the
   # tree of a dev commit (one of its parents). dev may have moved on, so this checks ancestry, not a diff.
