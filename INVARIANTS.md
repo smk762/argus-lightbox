@@ -25,4 +25,5 @@ suite-rules catalogue instead.
 | Inline `<script>`, `<style>`, `dangerouslySetInnerHTML` or `next/script` | ESLint (`react/no-danger`, `no-restricted-syntax`, `no-restricted-imports` in `eslint.config.mjs`) |
 | An inline `style` attribute or `<style>` in exported HTML (`style-src 'self'`) | `csp.mjs` fails the build; `csp.test.ts` |
 | A third-party origin in the CSP (only the baked-data origin, for `connect-src`/`img-src`, and Cloudflare's Web Analytics script in `script-src`) | `csp.test.ts` |
+| The lightbox image runs as root, or starts on a cache volume its user can't write | `test_rules::test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache` |
 | `main` carries a commit `dev` lacks (other than a release merge with `dev`'s tree) | CI `main-not-ahead` |

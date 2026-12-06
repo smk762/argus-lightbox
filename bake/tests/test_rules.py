@@ -18,7 +18,8 @@ from lightbox_bake.images import render
 from lightbox_bake.index import build_index
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lightbox_bake"
-COMMITTED_FIXTURE = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
+REPO = Path(__file__).resolve().parents[2]
+COMMITTED_FIXTURE = REPO / "web" / "public" / "data"
 
 
 def _webp_chunks(data: bytes) -> list[bytes]:
@@ -145,3 +146,19 @@ def test_the_recorded_caption_is_published_even_when_recomposition_disagrees(tmp
     assert photo["caption"]["final_caption"] == "an older lens wrote this"
     assert photo["caption"]["caption_variants"] == recorded["caption_variants"]
     assert photo["explain"]["drift"] is True
+
+
+def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> None:
+    """The runtime stage's last USER is lightbox (uid 1000), and compose hands the cache volume to that uid."""
+    lines = [line.strip() for line in (REPO / "Dockerfile").read_text().splitlines()]
+    runtime = lines[max(i for i, line in enumerate(lines) if line.upper().startswith("FROM ")) :]
+    users = [line.split(None, 1)[1] for line in runtime if line.upper().startswith("USER ")]
+    assert users, "the runtime stage sets no USER, so the bake and the server run as root"
+    assert users[-1] == "lightbox"
+    assert any("useradd --uid 1000 " in line and line.endswith("lightbox \\") for line in runtime)
+    assert any("chown lightbox:lightbox /var/lib/lightbox" in line for line in runtime)
+
+    compose = (REPO / "compose.yaml").read_text()
+    assert "find /var/lib/lightbox ! -user 1000 -exec chown 1000:1000 {} +" in compose
+    assert "lightbox-cache-owner:\n        condition: service_completed_successfully" in compose
+    assert "docker compose run --rm --no-deps lightbox-cache-owner" in (REPO / "Makefile").read_text()

@@ -36,6 +36,7 @@ up:  ## Caption ~/Pictures (or PHOTOS_DIR) via Docker and serve the gallery
 
 purge:  ## Wipe the gallery and caption cache, then caption the current folder again
 	docker compose stop lightbox
+	docker compose run --rm --no-deps lightbox-cache-owner
 	docker compose run --rm --build --no-deps --entrypoint lightbox-bake lightbox purge --root /var/lib/lightbox
 	docker compose up -d --no-deps lightbox
 

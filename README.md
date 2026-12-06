@@ -105,7 +105,7 @@ With `OLLAMA_URL` set, lens rewrites every finished caption with `qwen3:8b` on t
 
 The caption cache is keyed by each photo's sha256 plus `CAPTION_CACHE_KEY`, a caption-profile name. Compose derives it from `ARGUS_BACKEND` and the model settings (`OLLAMA_MODEL`, `OLLAMA_REFINE_MODEL`, `COMFYUI_MODEL`, refinement on or off), so after a profile switch photos are captioned again rather than reusing another profile's results. Set `CAPTION_CACHE_KEY` yourself to pin or share a profile name. Cache files are `<sha256>.<key>-<hash>.json` (the key cut to 40 safe characters, plus 16 hex of its sha256 so keys that read the same stay apart); with the key empty they are `<sha256>.json`. A `<sha256>.<key>.json` file written by 0.1.0 is still read.
 
-The container has to be able to read the mount. On a NAS export that squashes root, the files need to be world-readable.
+The lightbox container runs as uid 1000, not root, and has to be able to read the mount: the photos need to be readable by uid 1000 (usually the desktop user who owns `~/Pictures`) or world-readable, as they do on a NAS export that squashes root. Compose's one-shot `lightbox-cache-owner` service gives the `lightbox-cache` volume to that user before the gallery starts, so a volume an older, root-run image wrote keeps working. Running the image without Compose against such a volume, chown it to `1000:1000` first.
 
 The lens container carries the suite's discovery labels (`argus.peer: lens`, `argus.service`, `argus.health`, `argus.port`), which argus-iris's node agents read to list it in the suite directory. Nothing else reads them.
 
