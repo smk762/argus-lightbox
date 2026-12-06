@@ -110,7 +110,7 @@ export function MetadataTab({ photo, lensVersion }: { photo: ListPhoto; lensVers
           <button
             type="button"
             onClick={() => download(`${photo.id}.txt`, caption.final_caption)}
-            className="rounded-sm bg-interactive px-3 py-1.5 text-small font-medium text-white transition-colors hover:bg-interactive-hover"
+            className="rounded-sm bg-interactive px-3 py-1.5 text-small font-medium text-on-accent transition-colors hover:bg-interactive-hover"
           >
             Download .txt
           </button>

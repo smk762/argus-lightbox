@@ -162,3 +162,31 @@ def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> Non
     assert "find /var/lib/lightbox ! -user 1000 -exec chown 1000:1000 {} +" in compose
     assert "lightbox-cache-owner:\n        condition: service_completed_successfully" in compose
     assert "docker compose run --rm --no-deps lightbox-cache-owner" in (REPO / "Makefile").read_text()
+
+
+def _compose_lines() -> list[str]:
+    return [line.split("#", 1)[0].strip() for line in (REPO / "compose.yaml").read_text().splitlines()]
+
+
+def test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise() -> None:
+    """Neither port is reachable from the LAN by default: the gallery has no login and POST /caption spends keys."""
+    published = [
+        line for line in _compose_lines() if line.startswith('- "') and line.rstrip('"').endswith((":8100", ":3000"))
+    ]
+    assert sorted(published) == [
+        '- "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"',
+        '- "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"',
+    ]
+
+
+def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:
+    """Changing a setting that changes the caption must change CAPTION_CACHE_KEY, or the old caption is reused."""
+    lines = _compose_lines()
+    key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
+    # Settings that shape the caption. Keys, tokens, peer URLs and model directories do not.
+    for name in (
+        "ARGUS_BACKEND", "ARGUS_REFINE", "OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL",
+        "ARGUS_OLLAMA_URL", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS",
+        "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_MODEL", "ARGUS_OPENAI_COMPAT_PROMPT",
+    ):  # fmt: skip
+        assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"

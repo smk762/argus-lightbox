@@ -465,6 +465,39 @@ def test_unreachable_lens_is_a_lens_error(tmp_path) -> None:
         caption_file(f"http://127.0.0.1:{port}", tmp_path / "a.jpg", _jpeg())
 
 
+def test_a_broken_http_response_is_a_lens_error(tmp_path, monkeypatch) -> None:
+    """http.client errors (a bad status line, a body cut short) are not OSErrors, but still mean lens failed."""
+    import http.client
+
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file
+
+    for exc in (http.client.IncompleteRead(b'{"final_'), http.client.BadStatusLine("garbage")):
+
+        def broken(*_args, exc=exc, **_kwargs):
+            raise exc
+
+        monkeypatch.setattr(folder_mod.urllib.request, "urlopen", broken)
+        with pytest.raises(LensError, match="broken HTTP response"):
+            caption_file("http://127.0.0.1:9", tmp_path / "a.jpg", _jpeg())
+
+
+def test_cache_writes_do_not_share_a_temp_file(tmp_path, monkeypatch) -> None:
+    """Another writer's temp file at the old fixed name (``<file>.json.tmp``) does not block or corrupt a write."""
+    from lightbox_bake.folder import _cache_file, _read_cache, _write_cache
+
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    sha = "ef" * 32
+    (tmp_path / f"{sha}.json.tmp").mkdir()  # held by someone else mid-write
+    recorded = caption_record(_lens_payload())
+    _write_cache(tmp_path, sha, recorded)
+    assert _read_cache(tmp_path, sha)["final_caption"] == recorded["final_caption"]
+    assert remember_caption_choice(tmp_path, sha, final_caption="chosen", selected_category="setting")
+    assert json.loads(_cache_file(tmp_path, sha).read_text())["final_caption"] == "chosen"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"{sha}.json", f"{sha}.json.tmp"]  # no temp file left
+
+
 def test_lens_url_must_be_http(tmp_path) -> None:
     import pytest
 

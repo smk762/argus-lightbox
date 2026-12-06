@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Security:** `compose.yaml` publishes the gallery and lens on `127.0.0.1` only (were every interface). The gallery serves the whole photo folder without a login, and lens's `POST /caption` is unauthenticated and spends whatever provider keys are set. `LIGHTBOX_BIND=0.0.0.0` and `LENS_BIND=0.0.0.0` restore the old exposure; the lightbox container still reaches lens as `http://lens:8100` on the compose network either way, and `docker/lens-backend.sh` keeps `--host 0.0.0.0` inside the container for that.
+- The caption cache key also covers `ARGUS_REFINE_BASE_URL`, `ARGUS_REFINE_MODEL`, `ARGUS_REFINE_VARIANTS`, `ARGUS_REFINE_IMAGE`, `ARGUS_OPENAI_COMPAT_MODEL` and `ARGUS_OPENAI_COMPAT_PROMPT`, so changing the rewriter or the prose model re-captions instead of reusing the old caption. Unset, they leave the key (and existing caches) as they were.
+- CI's `dh-shared` job checks the vendored shared layer against the manifest committed in `web/vendor/dh/`, so its result depends only on the commit. The comparison with dragonhound.dev's live manifest still runs, but no longer fails the job.
+- `rules.test.ts` catches more raw colours (named colours in quotes, `hwb()`/`lab()`/`lch()`/`color()`/`color-mix()`, Tailwind palette classes like `text-white`), stray hex on the same line as the `--dh-accent` override, and font sizes set through `var()`, `clamp()`, `calc()` or a unit it can't size. It found the Metadata tab's "Download .txt" button using `text-white` on the accent; that's `text-on-accent` now.
 - CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - `compose.yaml` pins argus-lens **0.17.0** (was 0.10.0), so the lens container reports argus-cortex's health contract and the suite directory lists it as on contract, and records which models made each caption. The bake requires argus-lens 0.17.0. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
 - The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
@@ -25,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Caption cache files are written through a temp file of their own (was a fixed `<file>.json.tmp`), so two writers of one photo can't interleave in the same temp file, and a failed write leaves no temp file behind.
+- A lens response that breaks off mid-way (`http.client.IncompleteRead`, a malformed status line) is reported as a lens error and the photo is skipped, instead of aborting the folder bake.
 - `docker/lens-backend.sh` starts lens with `--host 0.0.0.0`. Lens binds `127.0.0.1` by default from 0.12 on, so with any lens after 0.11 neither the lightbox container nor the published port could reach it.
 
 ## [0.2.0] - 2026-11-19
