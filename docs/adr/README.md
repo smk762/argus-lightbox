@@ -21,7 +21,7 @@ The records below were backfilled from CLAUDE.md, the CHANGELOG, the first commi
 | [0006](0006-published-output-carries-no-location-source-metadata-or-folder-path.md) | Published output carries no GPS, no source metadata and no photo-folder path, and the folder is never written | accepted | 2026-10-25 |
 | [0007](0007-ordinary-unmatched-tags-are-facets-rating-and-sexual-tags-never-are.md) | Ordinary unmatched tags become facets; rating, sexual and minor-related tags never do | accepted | 2026-10-26 |
 | [0008](0008-face-grouping-and-content-rating-stay-out-of-scope.md) | Face grouping and content rating stay out of scope; the gallery links to argus-cull | accepted | 2026-10-25 |
-| [0009](0009-read-the-lineage-store-with-sql-and-cortex-only-for-blobs.md) | Read the lineage store with SQL, import cortex only for the blob store, and no lens server internals | accepted | 2026-10-25 |
+| [0009](0009-read-the-lineage-store-with-sql-and-cortex-only-for-blobs.md) | Read the lineage store with SQL, import cortex only for the blob store, and no lens server internals | superseded by [0015](0015-send-lens-its-service-token-through-cortex-peers.md) | 2026-10-25 |
 | [0010](0010-index-json-is-a-versioned-contract-tested-through-the-fixture.md) | `index.json` is a versioned contract, and the committed fixture tests both sides of it | accepted | 2026-10-25 |
 | [0011](0011-a-strict-hash-based-csp-with-trusted-types-generated-at-build.md) | Generate a strict hash-based CSP with Trusted Types at build time | accepted | 2026-11-12 |
 | [0012](0012-prerender-and-split-the-index-only-for-the-hosted-demo.md) | Prerender and split the index only for the hosted demo | accepted | 2026-11-14 |
