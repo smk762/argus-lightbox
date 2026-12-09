@@ -72,7 +72,7 @@ def test_renditions_carry_no_source_metadata(tmp_path) -> None:
 
 
 def test_bake_imports_no_lens_server_internals_and_only_cortex_blobs() -> None:
-    allowed_cortex = {"argus_cortex.store"}
+    allowed_cortex = {"argus_cortex.store", "argus_cortex.peers"}
     offenders = []
     for path in sorted(SRC.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

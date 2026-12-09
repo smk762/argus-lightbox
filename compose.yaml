@@ -85,9 +85,16 @@ services:
       ARGUS_OCR_URL: ${ARGUS_OCR_URL:-}
       LENS_POSE_URL: ${LENS_POSE_URL:-}
       ARGUS_PUPPET_URL: ${ARGUS_PUPPET_URL:-}
+      # Lens's service token (argus-cortex ADR-0012): from a lens release that checks it, every write
+      # route (POST /caption included) wants `Authorization: Bearer <token>`, and with none set they
+      # answer 503, since lens listens on 0.0.0.0 here. The lightbox container gets the same values.
+      # Blank falls through to the suite file. The pinned 0.17.0 checks no token.
+      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-}
+      LENS_API_TOKEN: ${LENS_API_TOKEN:-}
     entrypoint: ["/bin/sh", "/lens-backend.sh"]
     # Loopback only: lightbox reaches lens as http://lens:8100 on the compose network, and POST /caption
-    # has no authentication and spends whatever provider keys are set. LENS_BIND=0.0.0.0 publishes it
+    # spends whatever provider keys are set (and has no authentication unless a lens service token is
+    # set and the lens release checks it). LENS_BIND=0.0.0.0 publishes it
     # on every interface (another host's suite service calling it); firewall the port if you do.
     ports:
       - "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"
@@ -142,6 +149,12 @@ services:
       - "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"
     environment:
       LENS_URL: http://lens:8100
+      # The bake sends lens's token: these values, then the suite file. argus-cortex keeps a token back
+      # over plain http to a host that isn't loopback or listed here; lens:8100 is on this compose
+      # network only.
+      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-}
+      LENS_API_TOKEN: ${LENS_API_TOKEN:-}
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: lens:8100${ARGUS_PLAIN_HTTP_KEY_HOSTS:+,${ARGUS_PLAIN_HTTP_KEY_HOSTS}}
       PHOTOS_DIR: /photos
       PHOTOS_LIMIT: ${PHOTOS_LIMIT:-}
       RECAPTION: ${RECAPTION:-}
@@ -161,6 +174,10 @@ services:
       - ${PHOTOS_DIR:-${HOME:-${USERPROFILE}}/Pictures}:/photos:ro,z
       - ${FACET_LISTS_JSON:-./bake/src/lightbox_bake/facet_lists.example.json}:/facet_lists.json:ro,z
       - lightbox-cache:/var/lib/lightbox
+      # The suite settings file, as for lens above, so a lens token set there reaches the bake too.
+      - /etc/argus:/etc/argus:ro
+    group_add:
+      - "8120"
     depends_on:
       lens:
         condition: service_healthy

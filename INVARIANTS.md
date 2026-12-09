@@ -20,7 +20,7 @@ suite-rules catalogue instead.
 | The explain view reads `CaptionResult.removed_phrases` (it over-reports for a single variant; `explain.ts` traces per variant from the buckets) | `rules.test.ts` |
 | The committed fixture (`web/public/data/`) differs from what the bake writes | `lightbox-bake fixture --check` (CI `bake` job, `make check`); ignores `generated_at` and lens's random `training` variants |
 | The fixture looks like real data | `test_rules::test_the_fixture_stays_obviously_synthetic` (`provenance.source = "synthetic fixture"`); the "Sample data" badge is in `Lightbox.tsx` |
-| The bake imports lens's server or CLI internals, or anything from cortex but the blob store | `test_rules::test_bake_imports_no_lens_server_internals_and_only_cortex_blobs` |
+| The bake imports lens's server or CLI internals, or anything from cortex but the blob store and `peers` (lens's service token, ADR-0015) | `test_rules::test_bake_imports_no_lens_server_internals_and_only_cortex_blobs` |
 | A file in `web/vendor/dh/` is edited here | CI `dh-shared`; `shared.test.ts` for the strip |
 | A raw colour outside the `--dh-accent`/`--dh-on-accent` override, or text below 12 px | `rules.test.ts` |
 | Inline `<script>`, `<style>`, `dangerouslySetInnerHTML` or `next/script` | ESLint (`react/no-danger`, `no-restricted-syntax`, `no-restricted-imports` in `eslint.config.mjs`) |

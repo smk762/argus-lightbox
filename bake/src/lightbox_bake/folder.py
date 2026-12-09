@@ -306,6 +306,21 @@ def _multipart(filename: str, content: bytes, mime: str) -> tuple[bytes, str]:
     return body, f"multipart/form-data; boundary={boundary}"
 
 
+def lens_auth_headers(lens_url: str) -> dict[str, str]:
+    """The ``Authorization`` header for lens's write routes, or ``{}`` (argus-cortex ADR-0012, ADR-0015).
+
+    Cortex's ``peer_auth_headers`` reads ``LENS_API_TOKEN``, then ``ARGUS_LENS_API_TOKEN``, from the environment and
+    then the suite file, and keeps the token back over plain ``http://`` to a host that is neither loopback nor in
+    ``ARGUS_PLAIN_HTTP_KEY_HOSTS``. Cortex before 0.20 has no ``peer_auth_headers``. Only lens releases that predate
+    service tokens install it, so nothing is sent then.
+    """
+    try:
+        from argus_cortex.peers import peer_auth_headers
+    except ImportError:
+        return {}
+    return peer_auth_headers("lens", lens_url, "LENS_API_TOKEN")
+
+
 def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
     """Upload one image to ``POST /caption`` and return the index caption record."""
     body, content_type = _multipart(path.name, data, _MIME.get(path.suffix.lower(), "application/octet-stream"))
@@ -315,11 +330,16 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
         headers={"Content-Type": content_type},
         method="POST",
     )
+    # Unredirected: urllib copies ordinary headers onto a redirect, wherever it points; the token goes to lens only.
+    for name, value in lens_auth_headers(lens_url).items():
+        request.add_unredirected_header(name, value)
     try:
         with _OPENER.open(request, timeout=_CAPTION_TIMEOUT_S) as response:
             payload = json.load(response)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
+        if exc.code in (401, 503):
+            detail += " (lens may want its service token: set ARGUS_LENS_API_TOKEN for lens and for the bake)"
         raise LensError(f"HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise LensError(f"could not reach lens: {exc.reason}") from exc
