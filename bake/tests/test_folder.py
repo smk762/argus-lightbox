@@ -478,7 +478,7 @@ def test_a_broken_http_response_is_a_lens_error(tmp_path, monkeypatch) -> None:
         def broken(*_args, exc=exc, **_kwargs):
             raise exc
 
-        monkeypatch.setattr(folder_mod.urllib.request, "urlopen", broken)
+        monkeypatch.setattr(folder_mod._OPENER, "open", broken)
         with pytest.raises(LensError, match="broken HTTP response"):
             caption_file("http://127.0.0.1:9", tmp_path / "a.jpg", _jpeg())
 
@@ -603,3 +603,113 @@ def test_serve_does_not_follow_a_directory_index_out_of_root(tmp_path) -> None:
     (html / "sub" / "index.html").symlink_to(secret)
     assert _resolve(html, data, "/sub") is None
     assert _resolve(html, data, "/sub/") is None
+
+
+def _fake_cortex_peers(monkeypatch, calls: list | None = None, token: str | None = "tok-made-up") -> None:
+    """Stand in for argus-cortex 0.20's ``argus_cortex.peers`` (or, with ``calls=None``, an older cortex without it)."""
+    import sys
+    import types
+
+    peers = types.ModuleType("argus_cortex.peers")
+    if calls is not None:
+
+        def peer_auth_headers(name: str, url: str, *env: str) -> dict[str, str]:
+            calls.append((name, url, env))
+            return {"Authorization": f"Bearer {token}"} if token else {}
+
+        peers.peer_auth_headers = peer_auth_headers
+    monkeypatch.setitem(sys.modules, "argus_cortex.peers", peers)
+
+
+def _lens_stub(seen: list) -> ThreadingHTTPServer:
+    """A lens stand-in: ``POST /caption`` redirects to ``/moved``, which answers a caption. Records each Authorization."""
+    payload = json.dumps(_lens_payload()).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def _answer(self) -> None:
+            seen.append((self.command, self.path, self.headers.get("Authorization")))
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path == "/caption":
+                self.send_response(302)
+                self.send_header("Location", "/moved")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = _answer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_caption_file_sends_the_lens_token_and_never_on_a_redirect(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import caption_file
+
+    calls: list = []
+    _fake_cortex_peers(monkeypatch, calls)
+    seen: list = []
+    server = _lens_stub(seen)
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        record = caption_file(url, tmp_path / "a.jpg", _jpeg())
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert record["final_caption"] == _lens_payload()["final_caption"]
+    assert calls == [("lens", url, ("LENS_API_TOKEN",))]
+    assert seen[0] == ("POST", "/caption", "Bearer tok-made-up")
+    assert seen[1] == ("GET", "/moved", None)
+
+
+def test_caption_file_sends_no_token_when_cortex_has_none_to_give(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import caption_file, lens_auth_headers
+
+    for calls in (None, []):  # cortex before 0.20; cortex 0.20 with no token set (or one kept back over http)
+        _fake_cortex_peers(monkeypatch, calls, token=None)
+        assert lens_auth_headers("http://lens:8100") == {}
+        seen: list = []
+        server = _lens_stub(seen)
+        try:
+            caption_file(f"http://127.0.0.1:{server.server_address[1]}", tmp_path / "a.jpg", _jpeg())
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert seen[0] == ("POST", "/caption", None)
+
+
+def test_a_refused_write_names_the_lens_token(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file
+
+    _fake_cortex_peers(monkeypatch)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = b'{"detail": "write routes need a bearer token"}'
+            self.send_response(401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(LensError, match="ARGUS_LENS_API_TOKEN"):
+            caption_file(f"http://127.0.0.1:{server.server_address[1]}", tmp_path / "a.jpg", _jpeg())
+    finally:
+        server.shutdown()
+        server.server_close()
