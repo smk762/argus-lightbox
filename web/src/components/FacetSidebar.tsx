@@ -38,7 +38,8 @@ function FacetGroup({
   const style = groupStyle(group);
   if (terms.length === 0) return null;
   const open = remembered ?? defaultOpen(group, terms.length);
-  const visible = expanded ? terms : terms.slice(0, COLLAPSED_LIMIT);
+  // A selected term stays listed while the group is collapsed, however far down its count puts it.
+  const visible = expanded ? terms : terms.filter((t, i) => i < COLLAPSED_LIMIT || t.selected);
   return (
     <details
       open={open}

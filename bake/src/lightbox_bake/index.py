@@ -3,7 +3,7 @@
 Shape (``version`` 1.x)::
 
     {
-      "version": "1.2", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
+      "version": "1.3", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
       "lens_version": "0.7.0", "categories": ["identity", ...],
       "queue": 12,   # optional; folder bakes only. Images not yet captioned. 0 when the bake finished.
       "caption_params": {...},  # optional (1.1); the run settings every photo's caption was recorded with
@@ -15,6 +15,8 @@ Shape (``version`` 1.x)::
         "caption":  CaptionResult fields (final_caption, caption_variants, raw_tags, raw_prose,
                     backend_name, selected_category) + profile, version,
                     optional refine {model, accepted, skipped}             # as recorded
+                    optional backends {tag, tag_model, prose, prose_model, prompt_preset}
+                                       # (1.3) lens 0.17+'s metadata.backends, null sides left out
         "explain":  {buckets, compaction_notes, subjects, drift},          # recomposed
         "compare":  {tags|prose|hybrid: {final_caption, caption_variants}} # when both raw outputs exist
         "facets":   {category: [terms], "people": [...]},
@@ -95,8 +97,9 @@ def build_index(records: Iterable[SourceRecord], out_dir: Path, *, source: str) 
         # Nothing rendered (an empty query, or every record failed): leave the published gallery as it is.
         stats.skipped.append(f"{out_dir}: nothing baked; the existing gallery was left in place")
         return stats
-    _prune(out_dir, photos)
+    # Publish first, prune after: a failed write leaves the old index with every file it names.
     write_gallery(out_dir, photos, source=source, caption_params=shared_params(params))
+    _prune(out_dir, photos)
     return stats
 
 
@@ -207,7 +210,10 @@ def write_gallery(
 
 def _atomic_json(dest: Path, payload: dict) -> None:
     tmp = dest.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    # A lone surrogate (half an emoji from a cut-off model reply) cannot be UTF-8. backslashreplace writes it as
+    # the JSON escape \udXXX, which reads back as the same string.
+    text = json.dumps(payload, indent=1, ensure_ascii=False) + "\n"
+    tmp.write_text(text, encoding="utf-8", errors="backslashreplace")
     tmp.replace(dest)
 
 
@@ -230,8 +236,8 @@ def upsert_photo(out_dir: Path, record: SourceRecord, *, source: str, queue: int
 def finish_gallery(out_dir: Path, *, source: str) -> None:
     """Mark the folder bake finished and drop renditions no longer in the index."""
     photos = read_photos(out_dir)
-    _prune(out_dir, photos)
     write_gallery(out_dir, photos, source=source, queue=0)
+    _prune(out_dir, photos)
 
 
 # Variants lens writes beside the six categories. A chosen final caption has to be one of these.
@@ -379,8 +385,8 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
     index["photos"] = photos
     if _version_key(str(index.get("version", ""))) < _version_key(INDEX_VERSION):
         index["version"] = INDEX_VERSION
-    _prune(out_dir, photos)
     _atomic_json(path, index)
+    _prune(out_dir, photos)
     return updated, skipped
 
 

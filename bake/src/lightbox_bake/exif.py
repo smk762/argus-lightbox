@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from fractions import Fraction
 from typing import Any
 
 from PIL import Image
@@ -21,10 +20,12 @@ _FOCAL, _FOCAL_35MM, _LENS_MODEL = 0x920A, 0xA405, 0xA434
 
 
 def _num(value: Any) -> float | None:
+    """A finite float, or None. A RATIONAL with a zero denominator reads as NaN or inf, which JSON can't carry."""
     try:
-        return float(value)
-    except (TypeError, ValueError, ZeroDivisionError):
+        number = float(value)
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):  # OverflowError: an int too big for a float
         return None
+    return number if math.isfinite(number) else None
 
 
 def _clean(value: Any) -> str | None:
@@ -43,6 +44,8 @@ def _shutter(seconds: float) -> str:
         return f"{seconds:g}s"
     # 1/N only where N is (close to) whole; 0.8s and 0.6s are not 1/1 and 1/2.
     reciprocal = 1 / seconds
+    if not math.isfinite(reciprocal):
+        return ""  # a denormal exposure: no camera records one, and 1/inf has no label
     if seconds <= 0.3 or abs(reciprocal - round(reciprocal)) < 0.05:
         return f"1/{round(reciprocal)}s"
     return f"{seconds:g}s"
@@ -70,19 +73,22 @@ def read_exif(img: Image.Image) -> dict[str, Any]:
         out["camera"] = model or make
     if lens := _clean(sub.get(_LENS_MODEL)):
         out["lens"] = lens
-    if (focal := _num(sub.get(_FOCAL))) is not None:
+    if (focal := _num(sub.get(_FOCAL))) is not None and focal > 0:
         out["focal_length_mm"] = round(focal, 1)
     if (focal35 := _num(sub.get(_FOCAL_35MM))) is not None and focal35 > 0:
         out["focal_length_35mm"] = int(focal35)
-    if (fnum := _num(sub.get(_FNUMBER))) is not None:
+    if (fnum := _num(sub.get(_FNUMBER))) is not None and fnum > 0:
         out["aperture"] = round(fnum, 1)
-    if (exposure := _num(sub.get(_EXPOSURE))) is not None and math.isfinite(exposure) and exposure > 0:
+    if (exposure := _num(sub.get(_EXPOSURE))) is not None and exposure > 0:
         out["exposure_s"] = exposure
-        out["shutter"] = _shutter(float(Fraction(exposure).limit_denominator(8000)))
+        # The label comes from the recorded value itself: rounding it to a fraction over at most 8000 first
+        # turned 1/32000 s into 0 (an empty label) and 1/12800 s into 1/8000 s.
+        if shutter := _shutter(exposure):
+            out["shutter"] = shutter
     iso = sub.get(_ISO)
     if isinstance(iso, tuple):
         iso = iso[0] if iso else None
-    if (iso_num := _num(iso)) is not None:
+    if (iso_num := _num(iso)) is not None and iso_num > 0:
         out["iso"] = int(iso_num)
     if taken := _taken_at(_clean(sub.get(_DATETIME_ORIGINAL)) or _clean(exif.get(_DATETIME))):
         out["taken_at"] = taken

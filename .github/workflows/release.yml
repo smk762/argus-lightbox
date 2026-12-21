@@ -1,0 +1,49 @@
+name: Release
+
+# On a v* tag: check the tag against web/package.json, then publish a GitHub Release whose notes are
+# that version's CHANGELOG.md section. The published artifact is the hosted demo, which pages.yml
+# deploys from the same tag; no package or image is pushed.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches web/package.json, and CHANGELOG.md has its section
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          package=$(node -p "require('./web/package.json').version")
+          if [ "$package" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match web/package.json version $package."
+            exit 1
+          fi
+          awk -v head="## [${version}]" 'index($0, head) == 1 {found = 1; next} found && /^## \[/ {exit} found' \
+            CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for ${version}"
+            exit 1
+          fi
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          prerelease=""
+          case "$tag" in *-*) prerelease="--prerelease" ;; esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A re-run, or a Release made by hand: refresh its notes rather than failing.
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file notes.md $prerelease
+          fi

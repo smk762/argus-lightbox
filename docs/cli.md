@@ -43,6 +43,8 @@ Environment:
 | Variable | |
 |---|---|
 | `LENS_URL` | Default for `--lens-url`. |
+| `LENS_API_TOKEN`, `ARGUS_LENS_API_TOKEN` | Lens's service token (argus-cortex ADR-0012), sent as `Authorization: Bearer` on `POST /caption`, in that order, from the environment and then the suite file. Needs argus-cortex 0.20 or later installed; with an older one nothing is sent. Never sent on a redirect. |
+| `ARGUS_PLAIN_HTTP_KEY_HOSTS` | Comma-separated `host:port`s the token may go to over plain `http://`. Loopback always may. Otherwise use `https://`, or the token is kept back and lens answers 401 or 503. |
 | `CAPTION_CACHE_KEY` | Caption-profile name added to cache file names (`<sha256>.<key>-<hash>.json`; 0.1.0's `<sha256>.<key>.json` is still read), so captions from a different backend or model are not reused. Unset or empty means `<sha256>.json`. Compose derives it from the backend and model settings. |
 | `FACET_LISTS_JSON` | Path to a replacement for `facet_lists.example.json`. A missing file keeps the example. |
 

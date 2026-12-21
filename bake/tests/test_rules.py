@@ -1,4 +1,4 @@
-"""Checks for the must-never rules in CLAUDE.md that no behaviour test covered."""
+"""Checks for the must-never rules in INVARIANTS.md that no behaviour test covered."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, IptcImagePlugin
 
 from lightbox_bake.fixture import fixture_records
 from lightbox_bake.fixture_check import compare
@@ -18,7 +18,8 @@ from lightbox_bake.images import render
 from lightbox_bake.index import build_index
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lightbox_bake"
-COMMITTED_FIXTURE = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
+REPO = Path(__file__).resolve().parents[2]
+COMMITTED_FIXTURE = REPO / "web" / "public" / "data"
 
 
 def _webp_chunks(data: bytes) -> list[bytes]:
@@ -41,7 +42,10 @@ def _tagged_jpeg() -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (96, 64), "#336699").save(buf, "JPEG", exif=exif, xmp=xmp, icc_profile=icc)
     raw = buf.getvalue()
-    iptc = b"Photoshop 3.0\x008BIM\x04\x04\x00\x00\x00\x00\x00\x0c\x1c\x02\x78\x00\x08secret-i"
+    value = b"secret-iptc"
+    record = b"\x1c\x02\x78" + struct.pack(">H", len(value)) + value
+    resource = b"8BIM\x04\x04\x00\x00" + struct.pack(">I", len(record)) + record + b"\x00" * (len(record) & 1)
+    iptc = b"Photoshop 3.0\x00" + resource
     app13 = b"\xff\xed" + struct.pack(">H", len(iptc) + 2) + iptc
     return raw[:2] + app13 + raw[2:]
 
@@ -51,6 +55,8 @@ def test_renditions_carry_no_source_metadata(tmp_path) -> None:
     with Image.open(io.BytesIO(raw)) as src:  # the source really does carry all of it
         assert src.getexif() and "xmp" in src.info and "icc_profile" in src.info
     assert b"secret-i" in raw
+    with Image.open(io.BytesIO(raw)) as src:  # and the IPTC block parses whole
+        assert IptcImagePlugin.getiptcinfo(src) == {(2, 120): b"secret-iptc"}
 
     rendition = render(raw, tmp_path, "abc123")
     files = sorted((tmp_path / "images").glob("*.webp")) + sorted((tmp_path / "thumbs").rglob("*.webp"))
@@ -66,7 +72,7 @@ def test_renditions_carry_no_source_metadata(tmp_path) -> None:
 
 
 def test_bake_imports_no_lens_server_internals_and_only_cortex_blobs() -> None:
-    allowed_cortex = {"argus_cortex.store"}
+    allowed_cortex = {"argus_cortex.store", "argus_cortex.peers"}
     offenders = []
     for path in sorted(SRC.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -125,6 +131,9 @@ def test_a_thumbnail_width_the_bake_no_longer_writes_is_pruned(tmp_path) -> None
     stale.write_bytes(b"old")
     build_index(fixture_records(), tmp_path, source="fixture")
     assert not stale.exists()
+    index = json.loads((tmp_path / "index.json").read_text())  # the rebuilt index, not the first one
+    rebuilt = next(p for p in index["photos"] if p["id"] == photo["id"])
+    assert not any("/360/" in t["src"] for t in rebuilt["thumbs"])
     listed = [t["src"] for p in index["photos"] for t in p["thumbs"]]
     assert all((tmp_path / src).is_file() for src in listed)
 
@@ -137,3 +146,48 @@ def test_the_recorded_caption_is_published_even_when_recomposition_disagrees(tmp
     assert photo["caption"]["final_caption"] == "an older lens wrote this"
     assert photo["caption"]["caption_variants"] == recorded["caption_variants"]
     assert photo["explain"]["drift"] is True
+
+
+def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> None:
+    """The runtime stage's last USER is lightbox (uid 1000), and compose hands the cache and model volumes to that uid."""
+    lines = [line.strip() for line in (REPO / "Dockerfile").read_text().splitlines()]
+    runtime = lines[max(i for i, line in enumerate(lines) if line.upper().startswith("FROM ")) :]
+    users = [line.split(None, 1)[1] for line in runtime if line.upper().startswith("USER ")]
+    assert users, "the runtime stage sets no USER, so the bake and the server run as root"
+    assert users[-1] == "lightbox"
+    assert any("useradd --uid 1000 " in line and line.endswith("lightbox \\") for line in runtime)
+    assert any("chown lightbox:lightbox /var/lib/lightbox" in line for line in runtime)
+
+    compose = (REPO / "compose.yaml").read_text()
+    assert "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown 1000:1000 {} +" in compose
+    # Both lens (uid 1000, and no /cache in its image) and lightbox wait for the volumes.
+    assert compose.count("lightbox-cache-owner:\n        condition: service_completed_successfully") == 2
+    assert "docker compose run --rm --no-deps lightbox-cache-owner" in (REPO / "Makefile").read_text()
+
+
+def _compose_lines() -> list[str]:
+    return [line.split("#", 1)[0].strip() for line in (REPO / "compose.yaml").read_text().splitlines()]
+
+
+def test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise() -> None:
+    """Neither port is reachable from the LAN by default: the gallery has no login and POST /caption spends keys."""
+    published = [
+        line for line in _compose_lines() if line.startswith('- "') and line.rstrip('"').endswith((":8100", ":3000"))
+    ]
+    assert sorted(published) == [
+        '- "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"',
+        '- "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"',
+    ]
+
+
+def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:
+    """Changing a setting that changes the caption must change CAPTION_CACHE_KEY, or the old caption is reused."""
+    lines = _compose_lines()
+    key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
+    # Settings that shape the caption. Keys, tokens, peer URLs and model directories do not.
+    for name in (
+        "ARGUS_BACKEND", "ARGUS_REFINE", "OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL",
+        "ARGUS_OLLAMA_URL", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS",
+        "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_MODEL", "ARGUS_OPENAI_COMPAT_PROMPT",
+    ):  # fmt: skip
+        assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"

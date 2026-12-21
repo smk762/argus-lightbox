@@ -62,7 +62,11 @@ class FacetLists:
 
 
 def _tag_key(fragment: str) -> str:
-    return fragment.strip().lower().replace(" ", "_")
+    """Lower-case words joined by single underscores, whatever whitespace or underscores separated or padded them.
+
+    One spelling per tag: a doubled or non-breaking space must not make a listed tag look like a new one.
+    """
+    return "_".join(fragment.lower().replace("_", " ").split())
 
 
 def _tag_list(value: object, field: str, source: Path) -> frozenset[str]:

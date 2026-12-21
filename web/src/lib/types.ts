@@ -15,6 +15,17 @@ export interface CaptionRecord {
   version?: number;
   /** Present when lens rewrote the assembled caption, or skipped that rewrite. */
   refine?: { model?: string; accepted?: string[]; skipped?: string };
+  /** Index 1.3+: which models made the caption (lens 0.17+'s `metadata.backends`). A side lens left null is absent. */
+  backends?: CaptionBackends;
+}
+
+/** Lens's `metadata.backends`: stage names, model ids and the openai-compat prompt preset (`"custom"` for literal text). */
+export interface CaptionBackends {
+  tag?: string;
+  tag_model?: string;
+  prose?: string;
+  prose_model?: string;
+  prompt_preset?: string;
 }
 
 export interface Subjects {

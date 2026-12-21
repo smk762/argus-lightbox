@@ -2,7 +2,81 @@
  "version": 1,
  "tools": {
   "ruff": "0.15.16",
-  "semgrep": "1.180.0"
+  "semgrep": "1.188.0",
+  "pyyaml": "6.0.4"
  },
- "entries": []
+ "rules": [
+  "admin-fail-open",
+  "agent-instruction-owners",
+  "agpl-import",
+  "blocking-in-async",
+  "compose-loopback",
+  "cortex-copy",
+  "cortex-fs-copy",
+  "cortex-private-import",
+  "cortex-util-copy",
+  "data-path-join",
+  "dockerfile-user-copy",
+  "entrypoints-on-top",
+  "handler-scans-all",
+  "handrolled-health",
+  "inter-path-join",
+  "missing-timeout",
+  "model-call-bypass",
+  "peer-url-fallback",
+  "predictable-tmp",
+  "request-path-to-fs",
+  "request-url-outbound",
+  "service-peer-label",
+  "sibling-checkout-read",
+  "silent-except",
+  "subprocess-timeout",
+  "token-compare",
+  "unbounded-read",
+  "urllib-scheme-allowlist"
+ ],
+ "entries": [
+  {
+   "rule": "agent-instruction-owners",
+   "path": ".cursor/rules/agent-coding-packs.mdc",
+   "text": "---",
+   "count": 1
+  },
+  {
+   "rule": "agent-instruction-owners",
+   "path": "AGENTS.md",
+   "text": "<!-- ai-audit:agent-packs:start -->",
+   "count": 1
+  },
+  {
+   "rule": "cortex-util-copy",
+   "path": "bake/src/lightbox_bake/folder.py",
+   "text": "def file_sha256(path: Path) -> str:",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "bake/src/lightbox_bake/index.py",
+   "text": "raw = source.read_bytes() if sha256 and source.is_file() else None",
+   "count": 2
+  },
+  {
+   "rule": "dockerfile-user-copy",
+   "path": "bake/tests/test_rules.py",
+   "text": "assert any(\"useradd --uid 1000 \" in line and line.endswith(\"lightbox \\\\\") for line in runtime)",
+   "count": 1
+  },
+  {
+   "rule": "dockerfile-user-copy",
+   "path": "bake/tests/test_rules.py",
+   "text": "users = [line.split(None, 1)[1] for line in runtime if line.upper().startswith(\"USER \")]",
+   "count": 1
+  },
+  {
+   "rule": "peer-url-fallback",
+   "path": "bake/src/lightbox_bake/cli.py",
+   "text": "folder.add_argument(\"--lens-url\", default=os.environ.get(\"LENS_URL\", \"http://127.0.0.1:8100\"))",
+   "count": 1
+  }
+ ]
 }

@@ -9,16 +9,19 @@ needs the raw tags and prose). Nothing is written back next to the originals.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from lightbox_bake.index import (
     BakeStats,
@@ -28,7 +31,7 @@ from lightbox_bake.index import (
     renditions_present,
     write_gallery,
 )
-from lightbox_bake.sources import SourceRecord, refine_record
+from lightbox_bake.sources import SourceRecord, backends_record, refine_record
 
 # Same set lens's filesystem connector walks, plus ``.tif`` (common on cameras;
 # the upload endpoint captions bytes, so the suffix only decides what we send).
@@ -55,6 +58,29 @@ _MIME = {
 
 class LensError(Exception):
     """Lens responded, but not with a caption for this image."""
+
+
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """An opener with only the http(s) handlers.
+
+    The default opener also opens ``file://``, ``ftp://`` and ``data:`` URLs, and follows a redirect to
+    ``ftp://``. ``_lens_endpoint`` checks the URL we start from; this covers wherever lens redirects us.
+    """
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPRedirectHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.UnknownHandler(),  # without it, an unhandled scheme returns None rather than raising
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _http_only_opener()
 
 
 def iter_images(root: Path, *, recursive: bool = True) -> list[Path]:
@@ -99,6 +125,9 @@ def caption_record(payload: dict[str, Any]) -> dict[str, Any]:
     refine = refine_record(payload)
     if refine is not None:
         record["refine"] = refine
+    backends = backends_record(payload)
+    if backends is not None:
+        record["backends"] = backends
     return record
 
 
@@ -190,10 +219,25 @@ def remember_caption_choice(cache: Path, sha256: str, *, final_caption: str, sel
         return False
     payload["final_caption"] = final_caption
     payload["selected_category"] = selected_category
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    _replace_json(path, payload)
     return True
+
+
+def _replace_json(dest: Path, payload: dict[str, Any]) -> None:
+    """Write *payload* to *dest* through a temp file of its own, so two writers of one hash never share a temp file.
+
+    The temp name ends in ``.tmp``, so :func:`prune_cache` never mistakes a leftover one for a caption.
+    """
+    fd, name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        # backslashreplace: a lone surrogate is written as its JSON escape (see index._atomic_json).
+        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+        tmp.replace(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> None:
@@ -201,29 +245,56 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
         return
     cache.mkdir(parents=True, exist_ok=True)
     dest = _cache_file(cache, sha256)
-    tmp = dest.with_suffix(".json.tmp")
     stored = {k: caption[k] for k in _CAPTION_FIELDS}
     if isinstance(caption.get("refine"), dict):
         stored["refine"] = caption["refine"]
-    tmp.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(dest)
+    if isinstance(caption.get("backends"), dict):
+        stored["backends"] = caption["backends"]
+    _replace_json(dest, stored)
+
+
+def _lens_endpoint(lens_url: str, path: str) -> str:
+    """``lens_url`` + ``path``, refusing anything but http(s): urllib would otherwise open file:// and ftp:// too."""
+    if urlparse(lens_url).scheme not in ("http", "https"):
+        raise LensError(f"the lens URL must start with http:// or https://, not {lens_url!r}")
+    return lens_url.rstrip("/") + path
 
 
 def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> None:
-    """Block until ``GET /health`` succeeds. The first caption is what loads the model."""
-    health = lens_url.rstrip("/") + "/health"
+    """Block until ``GET /health`` succeeds. The first caption is what loads the model.
+
+    Stops at once when lens says its write routes need a token and there is none to send: every upload would fail.
+    """
+    try:
+        health = _lens_endpoint(lens_url, "/health")
+    except LensError as exc:
+        raise SystemExit(str(exc)) from exc
     deadline = time.monotonic() + timeout_s
     last = "no response"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(health, timeout=5) as response:
+            with _OPENER.open(health, timeout=5) as response:
                 if response.status == 200:
+                    if _wants_token(response) and not lens_auth_headers(lens_url):
+                        raise SystemExit(
+                            f"lens at {lens_url} needs its service token: set ARGUS_LENS_API_TOKEN for lens and for "
+                            "the bake (over plain http, list the lens host:port in ARGUS_PLAIN_HTTP_KEY_HOSTS)"
+                        )
                     return
                 last = f"HTTP {response.status}"
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last = str(exc)
         time.sleep(2)
     raise SystemExit(f"lens at {lens_url} did not become ready ({last})")
+
+
+def _wants_token(health: Any) -> bool:
+    """True when a ``/health`` body says ``api_token_required``. An older lens, or a body that isn't JSON, doesn't."""
+    try:
+        body = json.load(health)
+    except (ValueError, http.client.HTTPException):
+        return False
+    return isinstance(body, dict) and body.get("api_token_required") is True
 
 
 def _header_filename(name: str) -> str:
@@ -253,20 +324,40 @@ def _multipart(filename: str, content: bytes, mime: str) -> tuple[bytes, str]:
     return body, f"multipart/form-data; boundary={boundary}"
 
 
+def lens_auth_headers(lens_url: str) -> dict[str, str]:
+    """The ``Authorization`` header for lens's write routes, or ``{}`` (argus-cortex ADR-0012, ADR-0015).
+
+    Cortex's ``peer_auth_headers`` reads ``LENS_API_TOKEN``, then ``ARGUS_LENS_API_TOKEN``, from the environment and
+    then the suite file, and keeps the token back over plain ``http://`` to a host that is neither loopback nor in
+    ``ARGUS_PLAIN_HTTP_KEY_HOSTS``. Cortex before 0.20 has no ``peer_auth_headers``. Only lens releases that predate
+    service tokens install it, so nothing is sent then.
+    """
+    try:
+        from argus_cortex.peers import peer_auth_headers
+    except ImportError:
+        return {}
+    return peer_auth_headers("lens", lens_url, "LENS_API_TOKEN")
+
+
 def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
     """Upload one image to ``POST /caption`` and return the index caption record."""
     body, content_type = _multipart(path.name, data, _MIME.get(path.suffix.lower(), "application/octet-stream"))
     request = urllib.request.Request(
-        lens_url.rstrip("/") + "/caption",
+        _lens_endpoint(lens_url, "/caption"),
         data=body,
         headers={"Content-Type": content_type},
         method="POST",
     )
+    # Unredirected: urllib copies ordinary headers onto a redirect, wherever it points; the token goes to lens only.
+    for name, value in lens_auth_headers(lens_url).items():
+        request.add_unredirected_header(name, value)
     try:
-        with urllib.request.urlopen(request, timeout=_CAPTION_TIMEOUT_S) as response:
+        with _OPENER.open(request, timeout=_CAPTION_TIMEOUT_S) as response:
             payload = json.load(response)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
+        if exc.code in (401, 503):
+            detail += " (lens may want its service token: set ARGUS_LENS_API_TOKEN for lens and for the bake)"
         raise LensError(f"HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise LensError(f"could not reach lens: {exc.reason}") from exc
@@ -274,6 +365,8 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
         raise LensError(f"lens connection failed: {exc}") from exc
     except ValueError as exc:  # a 200 that is not JSON (a proxy error page)
         raise LensError(f"lens response was not JSON: {exc}") from exc
+    except http.client.HTTPException as exc:  # a malformed status line, or a body cut short (IncompleteRead)
+        raise LensError(f"lens sent a broken HTTP response: {exc!r}") from exc
     if not isinstance(payload, dict):
         raise LensError("lens response was not a JSON object")
     return caption_record(payload)

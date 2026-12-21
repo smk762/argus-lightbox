@@ -83,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--limit must not be negative")
         stats = build_index(tape_records(args.pg_url, dataset=args.dataset, limit=args.limit), args.out, source="tape")
     else:
+        if args.limit is not None and args.limit < 1:
+            parser.error("--limit must be a positive number")
         stats = stream_folder(
             args.photos,
             args.lens_url,

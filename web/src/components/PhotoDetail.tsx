@@ -28,6 +28,7 @@ export function PhotoDetail({
   lensVersion,
   terms,
   applying,
+  readOnly,
   onClose,
   onStep,
   onUseCaption,
@@ -41,6 +42,7 @@ export function PhotoDetail({
   lensVersion: string;
   terms: string[];
   applying: boolean;
+  readOnly: boolean;
   onClose: () => void;
   onStep: (delta: 1 | -1) => void;
   onUseCaption: (category: string) => void;
@@ -207,6 +209,7 @@ export function PhotoDetail({
                 lensVersion={lensVersion}
                 terms={terms}
                 applying={applying}
+                readOnly={readOnly}
                 onUse={onUseCaption}
               />
             )}

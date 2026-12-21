@@ -7,7 +7,7 @@
 # OLLAMA_URL and OLLAMA_MODEL, or COMFYUI_URL and COMFYUI_MODEL, replace Florence
 # (hybrid:ram+openai-compat). RAM++ runs in the lens container, on GPU when one
 # is passed through and on CPU otherwise.
-# Lens 0.10 rewrites every finished caption with qwen3:8b on OLLAMA_URL.
+# Lens rewrites every finished caption with qwen3:8b on OLLAMA_URL.
 # OLLAMA_REFINE_MODEL names a different rewriter. It does not replace Florence
 # when no vision model was named. ARGUS_REFINE=off keeps the assembled caption.
 # With no Ollama URL, refinement stays off: this container has no local Ollama.
@@ -16,6 +16,8 @@
 #   ARGUS_BACKEND=hybrid:wd14+openai-compat      WD14 tags + the vision server above
 #   ARGUS_BACKEND=florence2                      prose only, no tags
 #   ARGUS_BACKEND=openai-compat                  the vision server only, no tags
+# OLLAMA_URL and COMFYUI_URL fall back to the suite-wide ARGUS_OLLAMA_URL and
+# ARGUS_COMFYUI_URL (compose.yaml).
 set -eu
 
 v1() {
@@ -25,6 +27,17 @@ v1() {
     *) printf '%s/v1\n' "$url" ;;
   esac
 }
+
+# Compose falls back to the suite-wide ARGUS_OLLAMA_URL / ARGUS_COMFYUI_URL, where
+# "off" or "none" turns a peer off (argus_cortex.peers). Treat those as unset.
+peer_off() {
+  case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+    off|none) return 0 ;;
+  esac
+  return 1
+}
+if peer_off "${OLLAMA_URL:-}"; then OLLAMA_URL=; fi
+if peer_off "${COMFYUI_URL:-}"; then COMFYUI_URL=; fi
 
 # ComfyUI supplies prose only when its model is named. A bare URL must not
 # hide an Ollama vision model that is ready to use.
@@ -107,4 +120,6 @@ elif [ -n "${ARGUS_REFINE_MODEL:-}" ]; then
   echo "refine: ${ARGUS_REFINE_MODEL} at ${ARGUS_REFINE_BASE_URL}" >&2
 fi
 
-exec argus-lens serve --port 8100 --cors
+# Lens binds 127.0.0.1 unless told otherwise (0.12+); the lightbox container and the published port need it
+# on every interface of this container.
+exec argus-lens serve --host 0.0.0.0 --port 8100 --cors

@@ -1,39 +1,78 @@
 name: Deploy demo
 
-# Builds the hosted demo (lightbox.dragonhound.dev) from the committed tape bake
-# in web/public/data-tape and uploads web/out to Cloudflare Pages. Needs the repo
-# secrets CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the
-# Pages project created once: `npx wrangler pages project create argus-lightbox --production-branch main`.
+# Builds the hosted demo (lightbox.dragonhound.dev) from the committed tape bake in web/public/data-tape and deploys
+# web/out to Cloudflare Pages project argus-lightbox, by the suite standard (argus-ci README, "pages-deploy"):
+# prod-from: tag, so a v* release tag is production and every dev commit that passed CI deploys to staging
+# (https://dev.argus-lightbox.pages.dev, noindex).
+#
+# Needs two repo secrets: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages > Edit) and CLOUDFLARE_ACCOUNT_ID.
+# Without them the run skips with a notice.
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
   push:
-    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   deploy:
+    # A pull request's CI run never deploys.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # On the job, so a skipped run never cancels a deploy.
+    concurrency:
+      group: pages-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: plan
+        uses: smk762/argus-ci/.github/actions/pages-deploy@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+        with:
+          step: check
+          prod-from: tag
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - if: steps.plan.outputs.go == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - if: steps.plan.outputs.go == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+
+      - if: steps.plan.outputs.go == 'true'
+        run: npm ci
         working-directory: web
-      - run: npm test  # don't publish a build the contract tests reject
+
+      - if: steps.plan.outputs.go == 'true'
+        run: npm test  # don't publish a build the contract tests reject
         working-directory: web
-      - run: make pages
-      - uses: cloudflare/wrangler-action@v3
+
+      - if: steps.plan.outputs.go == 'true'
+        run: make pages
+
+      - if: steps.plan.outputs.go == 'true'
+        uses: smk762/argus-ci/.github/actions/pages-deploy@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy web/out --project-name=argus-lightbox --branch=main
+          step: deploy
+          environment: ${{ steps.plan.outputs.environment }}
+          branch: ${{ steps.plan.outputs.branch }}
+          dir: web/out
+          project: argus-lightbox
+          site: https://lightbox.dragonhound.dev
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

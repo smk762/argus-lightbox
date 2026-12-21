@@ -110,6 +110,22 @@ def test_caption_record_keeps_a_checked_rewrite_and_the_cache_round_trips_it(tmp
     assert _read_cache(tmp_path, sha)["refine"] == recorded["refine"]
 
 
+def test_caption_record_keeps_the_recorded_backends_and_the_cache_round_trips_them(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import _read_cache, _write_cache
+
+    payload = _lens_payload()
+    payload["metadata"] = {
+        "backends": {"tag": "ram", "tag_model": None, "prose": "openai-compat", "prose_model": "m", "base_url": "x"}
+    }
+    recorded = caption_record(payload)
+    assert recorded["backends"] == {"tag": "ram", "prose": "openai-compat", "prose_model": "m"}  # nulls and extras out
+    assert "backends" not in caption_record(_lens_payload())  # a lens before 0.17 records none
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    sha = "cd" * 32
+    _write_cache(tmp_path, sha, recorded)
+    assert _read_cache(tmp_path, sha)["backends"] == recorded["backends"]
+
+
 def test_iter_images_skips_non_images_and_dot_paths(tmp_path) -> None:
     (tmp_path / "a.jpg").write_bytes(b"x")
     (tmp_path / "note.txt").write_bytes(b"x")
@@ -449,6 +465,88 @@ def test_unreachable_lens_is_a_lens_error(tmp_path) -> None:
         caption_file(f"http://127.0.0.1:{port}", tmp_path / "a.jpg", _jpeg())
 
 
+def test_a_broken_http_response_is_a_lens_error(tmp_path, monkeypatch) -> None:
+    """http.client errors (a bad status line, a body cut short) are not OSErrors, but still mean lens failed."""
+    import http.client
+
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file
+
+    for exc in (http.client.IncompleteRead(b'{"final_'), http.client.BadStatusLine("garbage")):
+
+        def broken(*_args, exc=exc, **_kwargs):
+            raise exc
+
+        monkeypatch.setattr(folder_mod._OPENER, "open", broken)
+        with pytest.raises(LensError, match="broken HTTP response"):
+            caption_file("http://127.0.0.1:9", tmp_path / "a.jpg", _jpeg())
+
+
+def test_cache_writes_do_not_share_a_temp_file(tmp_path, monkeypatch) -> None:
+    """Another writer's temp file at the old fixed name (``<file>.json.tmp``) does not block or corrupt a write."""
+    from lightbox_bake.folder import _cache_file, _read_cache, _write_cache
+
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    sha = "ef" * 32
+    (tmp_path / f"{sha}.json.tmp").mkdir()  # held by someone else mid-write
+    recorded = caption_record(_lens_payload())
+    _write_cache(tmp_path, sha, recorded)
+    assert _read_cache(tmp_path, sha)["final_caption"] == recorded["final_caption"]
+    assert remember_caption_choice(tmp_path, sha, final_caption="chosen", selected_category="setting")
+    assert json.loads(_cache_file(tmp_path, sha).read_text())["final_caption"] == "chosen"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"{sha}.json", f"{sha}.json.tmp"]  # no temp file left
+
+
+def test_lens_url_must_be_http(tmp_path) -> None:
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file, wait_until_ready
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not for lens")
+    for url in (f"file://{secret}", "ftp://example.invalid", "lens:8100"):
+        with pytest.raises(LensError, match="http"):
+            caption_file(url, tmp_path / "a.jpg", _jpeg())
+        with pytest.raises(SystemExit, match="http"):
+            wait_until_ready(url, timeout_s=0.1)
+
+
+def test_lens_requests_cannot_open_non_http_urls(tmp_path) -> None:
+    """Even past the URL check (a redirect from lens), the opener has no file, ftp or data handler."""
+    import urllib.error
+
+    import pytest
+
+    from lightbox_bake.folder import _OPENER
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not for lens")
+    for url in (secret.as_uri(), "ftp://example.invalid/x", "data:text/plain,hi"):
+        with pytest.raises(urllib.error.URLError, match="unknown url type"):
+            _OPENER.open(url, timeout=1)
+
+
+def test_folder_rejects_a_limit_below_one_before_contacting_lens(tmp_path, monkeypatch, capsys) -> None:
+    import pytest
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg())
+
+    def _refuse(*_args, **_kwargs):
+        raise AssertionError("lens must not be contacted")
+
+    monkeypatch.setattr("lightbox_bake.folder.wait_until_ready", _refuse)
+    monkeypatch.setattr("lightbox_bake.folder.caption_file", _refuse)
+    for limit in ("-1", "0"):
+        with pytest.raises(SystemExit) as exc:
+            main(["folder", "--photos", str(photos), "--out", str(tmp_path / "out"), "--limit", limit])
+        assert exc.value.code == 2  # a usage error, like tape's
+        assert "--limit must be a positive number" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_a_file_that_cannot_be_hashed_keeps_its_cached_caption(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
     photos = tmp_path / "photos"
@@ -505,3 +603,143 @@ def test_serve_does_not_follow_a_directory_index_out_of_root(tmp_path) -> None:
     (html / "sub" / "index.html").symlink_to(secret)
     assert _resolve(html, data, "/sub") is None
     assert _resolve(html, data, "/sub/") is None
+
+
+def _fake_cortex_peers(monkeypatch, calls: list | None = None, token: str | None = "tok-made-up") -> None:
+    """Stand in for argus-cortex 0.20's ``argus_cortex.peers`` (or, with ``calls=None``, an older cortex without it)."""
+    import sys
+    import types
+
+    peers = types.ModuleType("argus_cortex.peers")
+    if calls is not None:
+
+        def peer_auth_headers(name: str, url: str, *env: str) -> dict[str, str]:
+            calls.append((name, url, env))
+            return {"Authorization": f"Bearer {token}"} if token else {}
+
+        peers.peer_auth_headers = peer_auth_headers
+    monkeypatch.setitem(sys.modules, "argus_cortex.peers", peers)
+
+
+def _lens_stub(seen: list) -> ThreadingHTTPServer:
+    """A lens stand-in: ``POST /caption`` redirects to ``/moved``, which answers a caption. Records each Authorization."""
+    payload = json.dumps(_lens_payload()).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def _answer(self) -> None:
+            seen.append((self.command, self.path, self.headers.get("Authorization")))
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path == "/caption":
+                self.send_response(302)
+                self.send_header("Location", "/moved")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = _answer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_caption_file_sends_the_lens_token_and_never_on_a_redirect(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import caption_file
+
+    calls: list = []
+    _fake_cortex_peers(monkeypatch, calls)
+    seen: list = []
+    server = _lens_stub(seen)
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        record = caption_file(url, tmp_path / "a.jpg", _jpeg())
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert record["final_caption"] == _lens_payload()["final_caption"]
+    assert calls == [("lens", url, ("LENS_API_TOKEN",))]
+    assert seen[0] == ("POST", "/caption", "Bearer tok-made-up")
+    assert seen[1] == ("GET", "/moved", None)
+
+
+def test_caption_file_sends_no_token_when_cortex_has_none_to_give(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import caption_file, lens_auth_headers
+
+    for calls in (None, []):  # cortex before 0.20; cortex 0.20 with no token set (or one kept back over http)
+        _fake_cortex_peers(monkeypatch, calls, token=None)
+        assert lens_auth_headers("http://lens:8100") == {}
+        seen: list = []
+        server = _lens_stub(seen)
+        try:
+            caption_file(f"http://127.0.0.1:{server.server_address[1]}", tmp_path / "a.jpg", _jpeg())
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert seen[0] == ("POST", "/caption", None)
+
+
+def test_a_refused_write_names_the_lens_token(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    from lightbox_bake.folder import LensError, caption_file
+
+    _fake_cortex_peers(monkeypatch)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = b'{"detail": "write routes need a bearer token"}'
+            self.send_response(401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(LensError, match="ARGUS_LENS_API_TOKEN"):
+            caption_file(f"http://127.0.0.1:{server.server_address[1]}", tmp_path / "a.jpg", _jpeg())
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_bake_stops_when_lens_wants_a_token_it_has_not_got(monkeypatch) -> None:
+    import pytest
+
+    from lightbox_bake.folder import wait_until_ready
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            body = b'{"status": "ok", "api_token_required": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _fake_cortex_peers(monkeypatch, [], token=None)
+        with pytest.raises(SystemExit, match="ARGUS_LENS_API_TOKEN"):
+            wait_until_ready(url, timeout_s=5)
+        _fake_cortex_peers(monkeypatch, [])
+        wait_until_ready(url, timeout_s=5)
+    finally:
+        server.shutdown()
+        server.server_close()

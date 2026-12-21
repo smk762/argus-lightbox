@@ -21,29 +21,56 @@ mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("application/javascript", ".js")
 
 
+def _url_path(target: str) -> str | None:
+    """The path of a request target, or ``None`` when ``urlsplit`` refuses it (an unclosed ``[`` in the host)."""
+    try:
+        return urlsplit(target).path
+    except ValueError:
+        return None
+
+
 def _under(root: Path, rel: str) -> Path | None:
     """Resolve *rel* inside *root*, or ``None`` when it escapes or is missing."""
+    try:
+        return _contained_file(root, rel)
+    except (OSError, ValueError, RuntimeError):
+        # Missing, or a name the filesystem will not look up: a NUL in it, too long, a link that loops.
+        return None
+
+
+def _settled(path: Path) -> Path:
+    """*path* resolved until it stops changing, so no link is left in it. Raises ``OSError`` when it never does.
+
+    The containment check that follows compares this path with the root, so it has to be the file's real one.
+    """
+    for _ in range(8):
+        resolved = path.resolve(strict=True)
+        if resolved == path:
+            return resolved
+        path = resolved
+    raise OSError(f"{path} does not settle")
+
+
+def _contained_file(root: Path, rel: str) -> Path | None:
     if rel.endswith("/"):
         rel = rel + "index.html"
-    root_resolved = root.resolve()
-    candidate = (root / rel).resolve()
+    root_resolved = _settled(root)
+    candidate = _settled(root / rel)
     if candidate != root_resolved and root_resolved not in candidate.parents:
         return None
     if candidate.is_dir():
         # index.html may itself be a symlink, so check containment again after resolving it.
-        candidate = (candidate / "index.html").resolve()
+        candidate = _settled(candidate / "index.html")
         if root_resolved not in candidate.parents:
             return None
-    if candidate.is_file():
-        return candidate
-    nested = (root / rel / "index.html").resolve()
-    if root_resolved in nested.parents and nested.is_file():
-        return nested
-    return None
+    return candidate if candidate.is_file() else None
 
 
 def _resolve(html_root: Path, data_root: Path, url_path: str) -> Path | None:
-    rel = unquote(urlsplit(url_path).path).lstrip("/")
+    path = _url_path(url_path)
+    if path is None:
+        return None
+    rel = unquote(path).lstrip("/")
     if rel == "data" or rel.startswith("data/"):
         inner = rel[len("data") :].lstrip("/")
         return _under(data_root, inner)
@@ -100,7 +127,11 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            if urlsplit(self.path).path == "/health":
+            url_path = _url_path(self.path)
+            if url_path is None:
+                self._send(404, "text/plain; charset=utf-8", b"not found\n")
+                return
+            if url_path == "/health":
                 # Up as soon as the port is open, before the bake has written index.json.
                 self._json(200, {"ok": True, "ready": (data_root / "index.json").is_file()})
                 return
@@ -108,8 +139,7 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
             # the port is already open, so a browser gets a status page instead
             # of a connection reset.
             if not (data_root / "index.json").is_file():
-                rel = unquote(urlsplit(self.path).path)
-                if rel in ("/", "/index.html"):
+                if unquote(url_path) in ("/", "/index.html"):
                     self._send(200, "text/html; charset=utf-8", _status_page(data_root))
                     return
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
@@ -125,7 +155,7 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
 
         def do_POST(self) -> None:
             # Choosing a variant rewrites the index. It is not a static file.
-            if urlsplit(self.path).path != "/api/caption-choice":
+            if _url_path(self.path) != "/api/caption-choice":
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
                 return
             if not self._same_origin():

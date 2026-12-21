@@ -2,7 +2,8 @@
 //
 // Until lens's docs are imported into /docs (#21), every help link goes to lens's README or docs/ files
 // at the source the gallery was baked with: the release tag for a release, the commit for a dev build.
-// A section that lens added later (`since`) links to the first release that has it when the bake is older.
+// A section that lens added later (`since`) links to the first release that has it when the bake is older,
+// and a section that lens moved (`moved`) links to its new place from the release that moved it.
 // Keeping the links here means the import only has to change this file.
 
 import type { CaptionParams, CaptionRecord } from "./types";
@@ -17,16 +18,29 @@ interface SectionDef {
   file?: string;
   /** The first lens release with this file and anchor, when it is newer than 0.7.0. */
   since?: string;
+  /** Where the section lives from release `since` on, when lens moved it there. */
+  moved?: { since: string; file: string; anchor: string };
 }
 
-/** Sections the UI links to. README anchors are the same at every lens release from 0.7.0 on. */
+/** Lens 0.16.0 rewrote its README as an overview and moved the reference sections to docs/ (argus-lens#171). */
+const DOCS_SPLIT = "0.16.0";
+
+/** Sections the UI links to, at the README anchors lens used from 0.7.0 until it moved them. */
 export const LENS_SECTIONS = {
   overview: { anchor: "", title: "Overview" },
   assembly: { anchor: "what-the-assembly-pipeline-does", title: "What the assembly pipeline does" },
-  features: { anchor: "features", title: "Features and backends" },
-  cli: { anchor: "cli", title: "Command-line interface" },
-  refine: { anchor: "refinement-llm-rewrite-validated", title: "Refinement (LLM rewrite, validated)" },
-  xmp: { anchor: "immich", title: "XMP sidecars and Immich" },
+  features: {
+    anchor: "features",
+    title: "Features and backends",
+    moved: { since: DOCS_SPLIT, file: "docs/backends.md", anchor: "" },
+  },
+  cli: { anchor: "cli", title: "Command-line interface", moved: { since: DOCS_SPLIT, file: "docs/usage.md", anchor: "cli" } },
+  refine: {
+    anchor: "refinement-llm-rewrite-validated",
+    title: "Refinement (LLM rewrite, validated)",
+    moved: { since: DOCS_SPLIT, file: "docs/refinement.md", anchor: "" },
+  },
+  xmp: { anchor: "immich", title: "XMP sidecars and Immich", moved: { since: DOCS_SPLIT, file: "docs/immich.md", anchor: "" } },
   captionResult: { anchor: "", title: "Caption result reference", file: "docs/caption-result.md", since: "0.11.0" },
   resultFields: { anchor: "fields", title: "Caption result fields", file: "docs/caption-result.md", since: "0.11.0" },
   resultMetadata: { anchor: "metadata", title: "Caption result metadata", file: "docs/caption-result.md", since: "0.11.0" },
@@ -71,7 +85,8 @@ function olderThan(version: string | undefined | null, since: string): boolean {
 export function lensDocUrl(section: LensSection, version: string | undefined | null): string {
   const def: SectionDef = LENS_SECTIONS[section];
   const ref = def.since && olderThan(version, def.since) ? `v${def.since}` : lensSource(version).ref;
-  return `${LENS_REPO}/blob/${ref}/${def.file ?? "README.md"}${def.anchor ? `#${def.anchor}` : ""}`;
+  const place = def.moved && !olderThan(version, def.moved.since) ? def.moved : def;
+  return `${LENS_REPO}/blob/${ref}/${place.file ?? "README.md"}${place.anchor ? `#${place.anchor}` : ""}`;
 }
 
 export function lensTreeUrl(version: string | undefined | null): string {
@@ -84,6 +99,8 @@ export function lensPypiUrl(version: string | undefined | null): string {
   return src.release ? `${PYPI}/${src.version}/` : `${PYPI}/`;
 }
 
+const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
+
 export interface CaptionedBy {
   lensVersion: string;
   backend: string;
@@ -93,21 +110,48 @@ export interface CaptionedBy {
   refineAccepted: boolean;
   /** Why lens skipped the rewrite, when it says. */
   refineSkipped: string | null;
+  /** Lens 0.17+: the stage that tagged the photo and the one that wrote the prose, each with its model when recorded. */
+  tag: { stage: string; model: string | null } | null;
+  prose: { stage: string; model: string | null } | null;
+  /** The openai-compat prompt preset name, or `custom` for literal prompt text. */
+  promptPreset: string | null;
 }
 
 /**
- * Who captioned this photo, from what the bake recorded and nothing else. Lens records the backend name
- * (e.g. `hybrid`) but not the prose model or prompt preset, so those aren't shown.
+ * Who captioned this photo, from what the bake recorded and nothing else. The stages, models and prompt preset
+ * come from lens 0.17's `metadata.backends`; a caption from an older lens has only the backend name (e.g. `hybrid`).
  */
 export function captionedBy(caption: CaptionRecord, lensVersion: string): CaptionedBy {
   const refine = caption.refine;
+  const b = caption.backends;
+  const stage = (name: unknown, model: unknown) => {
+    const named = text(name);
+    return named ? { stage: named, model: text(model) } : null;
+  };
   return {
     lensVersion,
     backend: caption.backend_name || "",
     refineModel: refine?.model || null,
     refineAccepted: (refine?.accepted?.length ?? 0) > 0,
     refineSkipped: refine?.skipped || null,
+    tag: stage(b?.tag, b?.tag_model),
+    prose: stage(b?.prose, b?.prose_model),
+    promptPreset: text(b?.prompt_preset),
   };
+}
+
+/** One clause naming the recorded tag and prose models, or null when lens recorded no stages. */
+export function stagesSummary(by: CaptionedBy): string | null {
+  const name = (s: { stage: string; model: string | null }) => (s.model ? `${s.model} (${s.stage})` : s.stage);
+  const parts: string[] = [];
+  if (by.tag) parts.push(`tags by ${name(by.tag)}`);
+  if (by.prose) {
+    let prose = `prose by ${name(by.prose)}`;
+    if (by.promptPreset === "custom") prose += " with a custom prompt";
+    else if (by.promptPreset) prose += ` with the "${by.promptPreset}" prompt preset`;
+    parts.push(prose);
+  }
+  return parts.length ? parts.join(", ") : null;
 }
 
 /** One clause for the refine outcome, or null when lens recorded none. */
@@ -116,8 +160,6 @@ export function refineSummary(by: CaptionedBy): string | null {
   if (!by.refineModel) return null;
   return by.refineAccepted ? `refined by ${by.refineModel}` : `${by.refineModel}'s rewrite was not kept`;
 }
-
-const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 
 /**
  * How the gallery was captioned, from the run settings the bake recorded, or null when it recorded none.

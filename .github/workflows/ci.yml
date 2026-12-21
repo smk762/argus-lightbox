@@ -11,15 +11,20 @@ permissions:
 jobs:
   bake:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor in bake/pyproject.toml, and the version the image runs.
+        python-version: ["3.12", "3.13"]
     defaults:
       run:
         working-directory: bake
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
-      - run: uv venv --python 3.12 && uv pip install -e ".[dev,tape]"
+      - run: uv venv --python ${{ matrix.python-version }} && uv pip install -e ".[dev,tape]"
       - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
       - run: .venv/bin/pytest -q
       # The committed fixture (web/public/data) must be what the current bake writes. A lens or Pillow
@@ -32,8 +37,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -44,17 +49,37 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The vendored Dragonhound shared layer (web/vendor/dh/): fails if a copy was edited here, or no
-  # longer matches the published v1 source. A newer upstream version is a warning: re-sync from
-  # dragonhound-site with scripts/sync-shared.mjs.
+  # Property-based UI testing (Bombadil) through argus-ci's reusable workflow: a browser is driven around
+  # the hosted demo's build at random for 3 minutes, checking web/bombadil/spec.ts in every state.
+  # continue-on-error stays until about two weeks of runs without a spurious failure (#84).
+  bombadil:
+    uses: smk762/argus-ci/.github/workflows/bombadil.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+    with:
+      working-directory: web
+      build-command: >-
+        LIGHTBOX_PRERENDER=1 NEXT_PUBLIC_DATA_URL=/data-tape NEXT_PUBLIC_DEMO_BANNER=1
+        NEXT_PUBLIC_SITE_URL=https://lightbox.dragonhound.dev NEXT_PUBLIC_DEFAULT_CAPTION=zeroshot npm run build
+      # The CSP hashes Next's inline scripts, so instrumenting them would get them blocked.
+      instrument-javascript: files
+      # Matches the devDependency that types the spec.
+      bombadil-version: 0.7.10
+      continue-on-error: true
+
+  # The vendored Dragonhound shared layer (web/vendor/dh/): fails if a copy was edited here, checked
+  # against the manifest committed beside it, so the result depends only on this commit. The live v1
+  # source is compared too, but only as information: a newer upstream, or dragonhound.dev being down,
+  # does not fail the job. Re-sync from dragonhound-site with scripts/sync-shared.mjs.
   dh-shared:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node web/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
+      - run: node web/vendor/dh/sync-shared.mjs --check .
+      - name: Compare with the published v1 source (informational)
+        continue-on-error: true
+        run: node web/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
   # main never carries work dev lacks. The one exception is a release merge commit whose tree is the
   # tree of a dev commit (one of its parents). dev may have moved on, so this checks ancestry, not a diff.
@@ -62,7 +87,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: |
@@ -80,4 +105,4 @@ jobs:
   suite-rules:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
-    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@v1
+    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0

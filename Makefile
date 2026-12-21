@@ -13,7 +13,7 @@ PAGES_ENV = LIGHTBOX_PRERENDER=1 NEXT_PUBLIC_DATA_URL=/data-tape NEXT_PUBLIC_DEM
 NPM_PAGES ?= $(if $(HOST_NPM),$(PAGES_ENV) npm,$(call DOCKER_NPM,$(addprefix -e ,$(PAGES_ENV))))
 BAKE := bake/.venv/bin/lightbox-bake
 
-.PHONY: help install fixture fixture-check tape dev build pages test lint check clean up purge
+.PHONY: help install fixture fixture-check tape dev build pages test lint check clean up purge bombadil
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -36,6 +36,7 @@ up:  ## Caption ~/Pictures (or PHOTOS_DIR) via Docker and serve the gallery
 
 purge:  ## Wipe the gallery and caption cache, then caption the current folder again
 	docker compose stop lightbox
+	docker compose run --rm --no-deps lightbox-cache-owner
 	docker compose run --rm --build --no-deps --entrypoint lightbox-bake lightbox purge --root /var/lib/lightbox
 	docker compose up -d --no-deps lightbox
 
@@ -48,6 +49,13 @@ build:  ## Static export to web/out/
 pages:  ## Static export of the hosted demo (tape bake, banner) to web/out/, for Cloudflare Pages
 	cd web && $(NPM_PAGES) run build
 	rm -rf web/out/data  # the synthetic fixture; the demo reads /data-tape
+
+bombadil: pages  ## Build the hosted demo and explore it with Bombadil for 3 minutes (needs Docker)
+	python3 -m http.server 4173 --bind 127.0.0.1 --directory web/out >/dev/null 2>&1 & server=$$!; \
+	trap 'kill $$server' EXIT; \
+	docker run --rm --network host -u $$(id -u):$$(id -g) -v $(CURDIR)/web:/w -w /w antithesishq/bombadil:0.7.10 \
+	  browser test --headless --no-sandbox --instrument-javascript files --time-limit 3m --exit-on-violation \
+	  --output-path /w/bombadil-output/$$(date +%s) http://127.0.0.1:4173/ bombadil/spec.ts
 
 test:  ## Bake pytest + web vitest
 	cd bake && .venv/bin/pytest -q

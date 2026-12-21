@@ -2,7 +2,7 @@
 
 import { shownCaption } from "@/lib/caption";
 import { groupStyle } from "@/lib/categories";
-import { captionedBy, refineSummary } from "@/lib/lensDocs";
+import { captionedBy, refineSummary, stagesSummary } from "@/lib/lensDocs";
 import { tokenUse } from "@/lib/tokens";
 import type { ListPhoto } from "@/lib/types";
 
@@ -29,6 +29,7 @@ export function CaptionTab({
   lensVersion,
   terms,
   applying,
+  readOnly = false,
   onUse,
 }: {
   photo: ListPhoto;
@@ -36,6 +37,8 @@ export function CaptionTab({
   lensVersion: string;
   terms: string[];
   applying: boolean;
+  /** The hosted demo: there is no server to save a caption choice to. */
+  readOnly?: boolean;
   onUse: (category: string) => void;
 }) {
   const { caption } = photo;
@@ -43,6 +46,7 @@ export function CaptionTab({
   const finalUse = tokenUse(caption.final_caption, backend);
   const by = captionedBy(caption, lensVersion);
   const refined = refineSummary(by);
+  const stages = stagesSummary(by);
   const keys = [
     ...categories.filter((c) => c in caption.caption_variants),
     ...SPECIAL.filter((c) => c in caption.caption_variants),
@@ -89,6 +93,7 @@ export function CaptionTab({
               with the <code>{by.backend}</code> backend
             </>
           )}
+          {stages && <>: {stages}</>}
           {refined && <>, {refined}</>}. Lens docs:{" "}
           <LensDocLink section="features" version={lensVersion}>
             backends
@@ -115,7 +120,8 @@ export function CaptionTab({
                 <span className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={applying || key === caption.selected_category}
+                    disabled={readOnly || applying || key === caption.selected_category}
+                    title={readOnly ? "Not in this demo: saving a caption choice needs a local gallery" : undefined}
                     onClick={() => onUse(key)}
                     className="text-caption text-link hover:underline disabled:text-text-muted disabled:no-underline"
                   >

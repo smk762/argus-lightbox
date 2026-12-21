@@ -632,6 +632,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
             lensVersion={index.lens_version}
             terms={terms}
             applying={applying}
+            readOnly={READ_ONLY}
             onClose={() => {
               if (pushedPhoto.current) window.history.back();
               else update({ ...view, photo: null });

@@ -21,6 +21,8 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { isEntryPoint } from "./entry.mjs";
+
 const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
 
 /** @param {string} html @returns {string[]} CSP hash sources for each non-empty inline script. */
@@ -32,8 +34,13 @@ export function inlineScriptHashes(html) {
   return [...hashes];
 }
 
-/** @param {string | undefined} url @returns {string} The origin to allow for the baked data, or "" for same-origin. */
+/**
+ * The source to allow for the baked data, or "" for same-origin. A protocol-relative URL (`//host/data`) gives
+ * the bare host, a CSP host-source with no scheme, which matches the page's own scheme just as the URL does.
+ * @param {string | undefined} url @returns {string}
+ */
 export function dataOrigin(url) {
+  if (url?.startsWith("//")) return URL.canParse(url, "https://x.invalid") ? new URL(url, "https://x.invalid").host : "";
   if (!url || !/^https?:\/\//i.test(url)) return "";
   return new URL(url).origin;
 }
@@ -52,12 +59,16 @@ export function trustedTypesPolicy(basePath = "") {
   );
 }
 
+// Cloudflare Web Analytics is on for the zone: Cloudflare adds its beacon tag at the edge, and the
+// tag loads this one script. It reports to this site's own /cdn-cgi/rum, so connect-src is unchanged.
+const BEACON = "https://static.cloudflareinsights.com";
+
 /** @param {string[]} hashes @param {string} data extra origin for index.json and renditions ("" = same origin) */
 export function policy(hashes, data = "") {
   const self = data ? `'self' ${data}` : "'self'";
   return [
     "default-src 'self'",
-    `script-src 'self' ${hashes.join(" ")}`.trim(),
+    `script-src 'self' ${BEACON} ${hashes.join(" ")}`.trim(),
     "style-src 'self'",
     `img-src ${self}`,
     `connect-src ${self}`,
@@ -121,7 +132,7 @@ function htmlFiles(dir) {
     .map((e) => join(e.parentPath, e.name));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntryPoint(import.meta.url)) {
   const out = process.argv[2] ?? "out";
   const data = dataOrigin(process.env.NEXT_PUBLIC_DATA_URL);
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";

@@ -7,6 +7,7 @@ import shutil
 import sys
 import types
 
+import pytest
 from PIL import Image
 
 from lightbox_bake.cli import main
@@ -15,7 +16,7 @@ from lightbox_bake.explain import CATEGORIES, explain
 from lightbox_bake.fixture import SCENES, fixture_records
 from lightbox_bake.images import THUMB_MAX, THUMB_WIDTHS, render
 from lightbox_bake.index import CaptionChoiceError, build_index, choose_final_caption, regenerate_thumbs, write_gallery
-from lightbox_bake.sources import SourceRecord, tape_records
+from lightbox_bake.sources import _TAPE_SQL, SourceRecord, tape_records
 
 
 def _jpeg(exif: Image.Exif | None = None) -> bytes:
@@ -43,6 +44,21 @@ def test_exif_is_normalised_and_never_includes_gps() -> None:
         "taken_at": "2025-09-21T07:05:44",
     }
     assert not any("gps" in k.lower() for k in out)
+
+
+def test_exif_drops_non_finite_and_zero_values() -> None:
+    from PIL.TiffImagePlugin import IFDRational
+
+    exif = Image.Exif()
+    exif[0x0110] = "Model X"  # an Exif holding only a sub-IFD is falsy, and _jpeg would drop it
+    # A zero denominator reads back as NaN or inf; json.dumps would write the bare token NaN.
+    exif.get_ifd(0x8769).update(
+        {0x920A: IFDRational(1, 0), 0x829D: IFDRational(0, 0), 0x8827: float("inf"), 0xA405: float("inf")}
+    )
+    with Image.open(io.BytesIO(_jpeg(exif))) as img:
+        out = read_exif(img)
+    assert out == {"camera": "Model X"}
+    json.dumps(out, allow_nan=False)
 
 
 def test_exif_absent_is_empty() -> None:
@@ -150,7 +166,7 @@ def test_build_index_writes_renditions_and_prunes(tmp_path) -> None:
     assert stats.baked == len(SCENES)
     assert len(stats.skipped) == 3  # the duplicate, the missing bytes, the unreadable image
     index = json.loads((tmp_path / "index.json").read_text())
-    assert index["version"] == "1.2" and index["source"] == "fixture"
+    assert index["version"] == "1.3" and index["source"] == "fixture"
     assert index["categories"] == CATEGORIES
     photo = index["photos"][0]
     for key in ("id", "image", "thumb", "width", "height", "color", "caption", "explain", "compare", "facets", "exif"):
@@ -223,7 +239,7 @@ def test_regenerate_thumbs_keeps_everything_else(tmp_path) -> None:
 
     assert updated == 1 and len(skipped) == 1
     after = json.loads((out / "index.json").read_text())
-    assert after["version"] == "1.2" and after["generated_at"] == index["generated_at"]
+    assert after["version"] == "1.3" and after["generated_at"] == index["generated_at"]
     first, second = after["photos"]
     assert list(first)[: list(first).index("thumbs") + 1][-2:] == ["thumb", "thumbs"]
     assert [t["width"] for t in first["thumbs"]] == [240, 360, 480]
@@ -241,7 +257,9 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     row = (str(img), "ab" * 32, {"license": "CC0-1.0", "author": "Ada", "internal": "x"},
            "final", {"identity": "final"}, "1girl, red dress", "A woman.", "hybrid",
            {"target_category": "wardrobe"}, 2,
-           {"refine": {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"], "extra": 1}},
+           {"refine": {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"], "extra": 1},
+            "backends": {"tag": "ram", "tag_model": "xinyu1205/recognize-anything-plus-model", "prose": "openai-compat",
+                         "prose_model": "qwen3-vl:8b-instruct", "prompt_preset": "straightforward", "base_url": "x"}},
            {"prose_prompt": "straightforward"})  # fmt: skip
     executed = {}
 
@@ -272,17 +290,30 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("argus_cortex.store.open_blob_store", lambda: NullBlobs())
 
     [record] = tape_records("postgresql://x", dataset="demo", limit=5)
-    assert "dataset_membership" in executed["sql"] and executed["params"] == ["demo"]
-    assert executed["sql"].rstrip().endswith("LIMIT 5")
+    # One constant query whatever the arguments: the dataset and the limit only ever travel as bind parameters.
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {"dataset": "demo", "limit": 5}
     assert record.provenance == {"license": "CC0-1.0", "author": "Ada"}
     assert record.caption["selected_category"] == "wardrobe"
     assert record.caption["caption_variants"] == {"identity": "final"}
     assert record.caption["refine"] == {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"]}  # from caption.metadata
+    assert record.caption["backends"] == {  # from caption.metadata, lens's five fields only
+        "tag": "ram",
+        "tag_model": "xinyu1205/recognize-anything-plus-model",
+        "prose": "openai-compat",
+        "prose_model": "qwen3-vl:8b-instruct",
+        "prompt_preset": "straightforward",
+    }
     assert record.load_bytes() == img.read_bytes()  # blob store miss falls back to the local uri
     assert record.params == {"prose_prompt": "straightforward"}
 
     list(tape_records("postgresql://x", limit=0))  # zero means none, not "no limit"
-    assert executed["sql"].rstrip().endswith("LIMIT 0")
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {"dataset": None, "limit": 0}
+
+    list(tape_records("postgresql://x", dataset="x'); DROP TABLE caption; --"))
+    assert executed["sql"] is _TAPE_SQL and executed["params"] == {
+        "dataset": "x'); DROP TABLE caption; --",
+        "limit": None,
+    }
 
 
 def test_build_index_records_params_only_when_every_photo_agrees(tmp_path) -> None:
@@ -433,9 +464,12 @@ def test_render_photo_ids_come_from_the_bytes(tmp_path) -> None:
     sha = hashlib.sha256(raw).hexdigest()
     photo, reason = render_photo(_record(raw, sha256=sha.upper()), tmp_path)
     assert reason is None and photo["id"] == sha[:16]
-    photo, reason = render_photo(_record(raw, sha256="../../../../etc/x" + "0" * 48), tmp_path)
+    # Deep enough that a four-level climb still lands inside tmp_path, where the snapshot can see it.
+    out = tmp_path / "a" / "b" / "c" / "d"
+    before = sorted(tmp_path.rglob("*"))
+    photo, reason = render_photo(_record(raw, sha256="../../../../etc/x" + "0" * 48), out)
     assert photo is None and "do not match" in reason
-    assert not (tmp_path.parent / "etc").exists()
+    assert sorted(tmp_path.rglob("*")) == before
 
 
 def test_render_photo_skips_a_decompression_bomb(tmp_path, monkeypatch) -> None:
@@ -475,6 +509,25 @@ def test_a_failed_bake_keeps_the_published_gallery(tmp_path) -> None:
     after = json.loads((tmp_path / "index.json").read_text())
     assert sorted(p["id"] for p in after["photos"]) == sorted(ids)
     assert (tmp_path / "images" / f"{ids[1]}.webp").is_file()
+
+
+def test_a_failed_index_write_keeps_the_files_the_old_index_names(tmp_path, monkeypatch) -> None:
+    import lightbox_bake.index as index_mod
+
+    records = list(fixture_records())
+    build_index(records, tmp_path, source="fixture")
+    old = json.loads((tmp_path / "index.json").read_text())
+
+    def fail(dest, payload):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(index_mod, "_atomic_json", fail)
+    with pytest.raises(OSError):
+        build_index(records[:1], tmp_path, source="fixture")
+    assert json.loads((tmp_path / "index.json").read_text()) == old
+    for photo in old["photos"]:
+        for src in [photo["image"], photo["thumb"], *(t["src"] for t in photo["thumbs"])]:
+            assert (tmp_path / src).is_file(), src
 
 
 def test_write_gallery_without_a_queue_drops_a_stale_status(tmp_path) -> None:
