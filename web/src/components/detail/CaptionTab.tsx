@@ -44,7 +44,7 @@ export function CaptionTab({
   const { caption } = photo;
   const backend = typeof caption.profile?.target_backend === "string" ? caption.profile.target_backend : undefined;
   const finalUse = tokenUse(caption.final_caption, backend);
-  const by = captionedBy(caption, lensVersion);
+  const by = captionedBy(caption);
   const refined = refineSummary(by);
   const stages = stagesSummary(by);
   const keys = [
@@ -86,7 +86,7 @@ export function CaptionTab({
           This is what lens writes to <code>{"<image>.txt"}</code> next to the source image.
         </p>
         <p className="mt-2 text-caption text-text-secondary">
-          Captioned by argus-lens {by.lensVersion}
+          Captioned by argus-lens{by.lensVersion && ` ${by.lensVersion}`}
           {by.backend && (
             <>
               {" "}

@@ -46,7 +46,7 @@ The rules a check enforces moved to [INVARIANTS.md](INVARIANTS.md). The one gap 
 
 ## Conventions & gotchas
 
-- **`index.json` version** is currently `1.4`: an additive change is a minor bump, a breaking one a major.
+- **`index.json` version** is currently `1.5`: an additive change is a minor bump, a breaking one a major.
 - **A checked LLM rewrite** is stored as `caption.refine` and is not `explain.drift`; drift means the current assembly disagrees with the recorded caption.
 - **Unclassified tags** that miss the hint list are still facets: a known gap goes under its category, the rest under `detail`. The lists are `facet_lists.example.json`; `FACET_LISTS_JSON` replaces that file.
 - **The tape reader talks SQL to the lineage schema directly** (like lens's replay backend) and imports cortex only for the blob store, behind the `[tape]` extra. The folder bake also imports `argus_cortex.peers` for lens's service token, and sends none when the installed cortex predates 0.20 (ADR-0015).

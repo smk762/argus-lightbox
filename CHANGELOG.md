@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-`index.json` has its own contract version (currently `1.4`), documented in `bake/src/lightbox_bake/index.py`.
+`index.json` has its own contract version (currently `1.5`), documented in `bake/src/lightbox_bake/index.py`.
 
 ## [Unreleased]
 
@@ -12,12 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `compose.yaml` pins argus-lens **0.20.0** (was 0.19.1) and passes it settings under their new `ARGUS_LENS_*` names. The old names (`ARGUS_BACKEND`, `ARGUS_REFINE`, `ARGUS_REFINE_*`, `ARGUS_OPENAI_COMPAT_*`, `RAM_VOCAB_PACKS`, `WD14_MODEL_REPO`, `LENS_OCR_URL`, `LENS_POSE_URL`) still work in `.env` and the shell, and give the same cache key. **A `LENS_TAG` below 0.20.0 no longer works**: that lens doesn't read the new names, so it would run its own default backend. With a WD14 backend and `compose.gpu.yaml`, the tagger now runs on the GPU (#116, ADR-0017).
+- `ARGUS_LENS_API_TOKEN` wins over the old `LENS_API_TOKEN` when both are set, as it does in lens 0.20. The bake read them the other way round, so two different values would have made lens refuse every caption (#116).
 - **Upgrading a folder gallery that doesn't set `ARGUS_BACKEND` captions every photo again, once.** The default `CAPTION_CACHE_KEY` in `compose.yaml` said `ram` where lens ran `hybrid:ram+florence2`, so tags-only and hybrid captions could share a cache entry. It now names the hybrid default. Captions picked with "Use as final" before the upgrade are not carried over: they stay in the old cache files. To keep the old captions and choices, set `CAPTION_CACHE_KEY` in `.env` to the value the old file gave: `ram`, followed by any Ollama, ComfyUI, refine and OpenAI-compatible settings you use, in the order `compose.yaml` lists them (#102).
 
 ### Fixed
 
 - A black-and-white photo no longer shows a false "differs from what this lens version would assemble" note, or `black` and `white` in the Explain and Compare tabs where lens used `monochrome`. The bake now keeps lens's `metadata.monochrome` as `caption.monochrome` and recomposes with it. That's `index.json` **1.4**, an additive change. In a folder gallery, photos captioned before this keep the old result until `RECAPTION=1` (#58).
-- The hosted demo's tape is baked again with that fix, using argus-lens 0.17.0, the release that captioned it. Explain, Compare and the filters change for its 11 black-and-white photos; no caption changed (#58).
+- The Caption tab names the lens release that wrote the caption, where it named the one that baked the gallery. It comes from the tape's run settings, or from lens's `/health` in a folder gallery, and is stored as `caption.lens_version`: `index.json` **1.5**, an additive change. A caption with no recorded version says only "Captioned by argus-lens" (#115).
+- The hosted demo's tape is baked again with both fixes. Explain, Compare and the filters change for its 11 black-and-white photos; no caption changed (#58).
 - Switching `PHOTOS_DIR` and back keeps the captions picked with "Use as final". The bake no longer prunes a cache entry that holds one; `make purge` still clears everything. Only choices made from this version on are marked (#105).
 - Picking a final caption while a folder is still being captioned can no longer lose an update to `index.json`: the bake now takes the same lock as the caption choice (#100).
 - A caption that can't be written to the cache logs a warning and the bake goes on, where it stopped the whole bake. Cache files follow the umask (they were `0600`), and `index.json` and the cache are flushed to disk before they replace the old file (#100).

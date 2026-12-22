@@ -319,14 +319,22 @@ def test_compose_ports_parses_indentless_sequences() -> None:
     ]
 
 
-def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None:
-    import re
+# Every setting that lens 0.20 renamed and compose.yaml passes on: old name -> ARGUS_LENS_ name.
+_RENAMED = {
+    old: f"ARGUS_LENS_{old.removeprefix('ARGUS_').removeprefix('LENS_')}"
+    for old in (
+        "ARGUS_BACKEND", "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_API_KEY",
+        "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_BASE_URL", "ARGUS_OPENAI_COMPAT_MODEL",
+        "ARGUS_OPENAI_COMPAT_API_KEY", "ARGUS_OPENAI_COMPAT_PROMPT", "WD14_MODEL_REPO", "RAM_VOCAB_PACKS",
+        "LENS_OCR_URL", "LENS_POSE_URL", "LENS_API_TOKEN",
+    )
+}  # fmt: skip
 
+
+def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None:
     lines = _compose_lines()
     key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
-    match = re.search(r"\$\{ARGUS_BACKEND:-([^}]+)\}", key)
-    assert match is not None
-    assert match.group(1) == "hybrid:ram+florence2"
+    assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in key
 
 
 def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:
@@ -334,9 +342,19 @@ def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_le
     lines = _compose_lines()
     key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
     # Settings that shape the caption. Keys, tokens, peer URLs and model directories do not.
-    for name in (
-        "ARGUS_BACKEND", "ARGUS_REFINE", "OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL",
-        "ARGUS_OLLAMA_URL", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS",
-        "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_MODEL", "ARGUS_OPENAI_COMPAT_PROMPT",
-    ):  # fmt: skip
+    for name in ("OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL", "ARGUS_OLLAMA_URL"):
         assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"
+    for old in (
+        "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE",
+        "ARGUS_OPENAI_COMPAT_MODEL", "ARGUS_OPENAI_COMPAT_PROMPT",
+    ):  # fmt: skip
+        # The old name inside the new one: renaming a setting in .env keeps the key, so nothing is captioned again.
+        assert f"${{{_RENAMED[old]}:-${{{old}:-}}}}" in key, f"{old} reaches lens but not CAPTION_CACHE_KEY"
+
+
+def test_compose_passes_lens_its_new_setting_names_and_still_reads_the_old_ones() -> None:
+    """Lens reads the new name first, so an old name passed beside a blank or different new one could disagree."""
+    lines = _compose_lines()
+    for old, new in _RENAMED.items():
+        assert f"{new}: ${{{new}:-${{{old}:-}}}}" in lines, f"{new} does not fall back to {old}"
+        assert not any(line.startswith(f"{old}:") for line in lines), f"{old} is still passed to a container"

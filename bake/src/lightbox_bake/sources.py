@@ -94,6 +94,12 @@ def monochrome_record(payload: dict[str, Any]) -> bool:
     return payload.get("monochrome") is True or (isinstance(metadata, dict) and metadata.get("monochrome") is True)
 
 
+def lens_version_record(payload: dict[str, Any]) -> str | None:
+    """The lens release that wrote the caption (``lens_version``): the tape's run settings, or our cache."""
+    value = payload.get("lens_version")
+    return value.strip() or None if isinstance(value, str) else None
+
+
 def refine_record(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Keep the rewrite lens recorded, whether it arrived on the wire or from our cache.
 
@@ -194,13 +200,16 @@ def tape_records(pg_url: str, *, dataset: str | None = None, limit: int | None =
             caption["backends"] = backends
         if monochrome_record({"metadata": caption_meta}):
             caption["monochrome"] = True
+        run_params = run_params if isinstance(run_params, dict) else {}
+        if (lens_version := lens_version_record(run_params)) is not None:
+            caption["lens_version"] = lens_version
         yield SourceRecord(
             uri=uri,
             sha256=sha256,
             provenance=_provenance(asset_meta, uri),
             load_bytes=load,
             caption=caption,
-            params=run_params if isinstance(run_params, dict) else {},
+            params=run_params,
         )
 
 

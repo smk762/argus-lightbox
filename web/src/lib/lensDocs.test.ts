@@ -99,18 +99,18 @@ describe("lens docs stay version-matched", () => {
 });
 
 describe("captioned by, from recorded data", () => {
-  it("fixture: lens version and backend, no refine", () => {
+  it("fixture: the backend, no refine, and no version the bake did not record", () => {
     const index = load("data");
-    const by = captionedBy(index.photos[0].caption, index.lens_version);
-    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: null });
+    const by = captionedBy(index.photos[0].caption);
+    expect(by).toMatchObject({ lensVersion: null, backend: "hybrid", refineModel: null });
     expect(refineSummary(by)).toBeNull();
     expect(lensSource(index.lens_version).release).toBe(true);
   });
 
-  it("tape: the models and refine model lens recorded", () => {
+  it("tape: the lens release, models and refine model recorded with the caption, not the release that baked it", () => {
     const index = load("data-tape");
-    const by = captionedBy(index.photos[0].caption, index.lens_version);
-    expect(by).toMatchObject({ lensVersion: index.lens_version, backend: "hybrid", refineModel: "qwen3:8b" });
+    const by = captionedBy(index.photos[0].caption);
+    expect(by).toMatchObject({ lensVersion: "0.17.0", backend: "hybrid", refineModel: "qwen3:8b" });
     expect(refineSummary(by)).toBe("refined by qwen3:8b");
     expect(stagesSummary(by)).toBe(
       'tags by xinyu1205/recognize-anything-plus-model (ram), prose by qwen3-vl:8b-instruct (openai-compat) with the "straightforward" prompt preset',
@@ -119,10 +119,10 @@ describe("captioned by, from recorded data", () => {
 
   it("says when a rewrite was rejected or skipped", () => {
     const base = { final_caption: "", caption_variants: {}, selected_category: "identity", raw_tags: "", raw_prose: "" };
-    expect(refineSummary(captionedBy({ ...base, backend_name: "x", refine: { model: "m" } }, "1.0.0"))).toBe(
+    expect(refineSummary(captionedBy({ ...base, backend_name: "x", refine: { model: "m" } }))).toBe(
       "m's rewrite was not kept",
     );
-    expect(refineSummary(captionedBy({ ...base, backend_name: "x", refine: { skipped: "no server" } }, "1.0.0"))).toBe(
+    expect(refineSummary(captionedBy({ ...base, backend_name: "x", refine: { skipped: "no server" } }))).toBe(
       "LLM rewrite skipped (no server)",
     );
   });
@@ -137,7 +137,6 @@ describe("stagesSummary", () => {
         ...base,
         backends: { tag: "ram", tag_model: "ram-plus", prose: "openai-compat", prose_model: "qwen3-vl:8b-instruct", prompt_preset: "straightforward" },
       },
-      "0.17.0",
     );
     expect(stagesSummary(by)).toBe(
       'tags by ram-plus (ram), prose by qwen3-vl:8b-instruct (openai-compat) with the "straightforward" prompt preset',
@@ -145,16 +144,16 @@ describe("stagesSummary", () => {
   });
 
   it("falls back to the stage name, calls literal prompt text custom, and is null for an older lens", () => {
-    expect(stagesSummary(captionedBy({ ...base, backends: { prose: "openai-compat", prompt_preset: "custom" } }, "0.17.0"))).toBe(
+    expect(stagesSummary(captionedBy({ ...base, backends: { prose: "openai-compat", prompt_preset: "custom" } }))).toBe(
       "prose by openai-compat with a custom prompt",
     );
-    expect(stagesSummary(captionedBy(base, "0.16.0"))).toBeNull();
+    expect(stagesSummary(captionedBy(base))).toBeNull();
   });
 
   it("fixture: the stages the synthetic bake records", () => {
     const index = load("data");
     const hybrid = index.photos.find((p) => p.caption.backend_name === "hybrid");
-    expect(hybrid && stagesSummary(captionedBy(hybrid.caption, index.lens_version))).toBe("tags by wd14, prose by florence2");
+    expect(hybrid && stagesSummary(captionedBy(hybrid.caption))).toBe("tags by wd14, prose by florence2");
   });
 });
 

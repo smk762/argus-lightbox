@@ -104,7 +104,8 @@ export function lensPypiUrl(version: string | undefined | null): string {
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 
 export interface CaptionedBy {
-  lensVersion: string;
+  /** The lens release that wrote the caption, when the bake recorded it (index 1.5+). */
+  lensVersion: string | null;
   backend: string;
   /** The rewriter model, when lens recorded a refine outcome with one. */
   refineModel: string | null;
@@ -123,7 +124,7 @@ export interface CaptionedBy {
  * Who captioned this photo, from what the bake recorded and nothing else. The stages, models and prompt preset
  * come from lens 0.17's `metadata.backends`; a caption from an older lens has only the backend name (e.g. `hybrid`).
  */
-export function captionedBy(caption: CaptionRecord, lensVersion: string): CaptionedBy {
+export function captionedBy(caption: CaptionRecord): CaptionedBy {
   const refine = caption.refine;
   const b = caption.backends;
   const stage = (name: unknown, model: unknown) => {
@@ -131,7 +132,7 @@ export function captionedBy(caption: CaptionRecord, lensVersion: string): Captio
     return named ? { stage: named, model: text(model) } : null;
   };
   return {
-    lensVersion,
+    lensVersion: text(caption.lens_version),
     backend: caption.backend_name || "",
     refineModel: refine?.model || null,
     refineAccepted: (refine?.accepted?.length ?? 0) > 0,

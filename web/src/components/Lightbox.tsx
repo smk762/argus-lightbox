@@ -357,7 +357,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
                 <span className={badge.className} title={badge.title}>
                   {badge.label}
                 </span>
-                <span>lens {meta.lens_version}</span>
+                <span title="The argus-lens release that assembled the Explain and Compare views">lens {meta.lens_version}</span>
               </>
             )}
             <nav aria-label="Site">

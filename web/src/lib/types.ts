@@ -19,6 +19,8 @@ export interface CaptionRecord {
   backends?: CaptionBackends;
   /** Index 1.4+: lens found no colour in the photo, so assembly folded colour tags into `monochrome`. */
   monochrome?: true;
+  /** Index 1.5+: the lens release that wrote the caption. The index's own `lens_version` is the one that recomposed it. */
+  lens_version?: string;
 }
 
 /** Lens's `metadata.backends`: stage names, model ids and the openai-compat prompt preset (`"custom"` for literal text). */

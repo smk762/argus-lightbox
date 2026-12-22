@@ -30,7 +30,7 @@ from lightbox_bake.index import (
     renditions_present,
     write_gallery,
 )
-from lightbox_bake.sources import SourceRecord, backends_record, monochrome_record, refine_record
+from lightbox_bake.sources import SourceRecord, backends_record, lens_version_record, monochrome_record, refine_record
 
 # Same set lens's filesystem connector walks, plus ``.tif`` (common on cameras;
 # the upload endpoint captions bytes, so the suffix only decides what we send).
@@ -129,6 +129,8 @@ def caption_record(payload: dict[str, Any]) -> dict[str, Any]:
         record["backends"] = backends
     if monochrome_record(payload):
         record["monochrome"] = True
+    if (lens_version := lens_version_record(payload)) is not None:
+        record["lens_version"] = lens_version
     return record
 
 
@@ -274,6 +276,8 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
         stored["backends"] = caption["backends"]
     if caption.get("monochrome") is True:
         stored["monochrome"] = True
+    if caption.get("lens_version"):
+        stored["lens_version"] = caption["lens_version"]
     _replace_json(dest, stored)
 
 
@@ -284,8 +288,10 @@ def _lens_endpoint(lens_url: str, path: str) -> str:
     return lens_url.rstrip("/") + path
 
 
-def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> None:
-    """Block until ``GET /health`` succeeds. The first caption is what loads the model.
+def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> str | None:
+    """Block until ``GET /health`` succeeds, and return the version lens reports there, if any.
+
+    The first caption is what loads the model.
 
     Stops at once when lens says its write routes need a token and there is none to send: every upload would fail.
     """
@@ -299,12 +305,13 @@ def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> N
         try:
             with _OPENER.open(health, timeout=5) as response:
                 if response.status == 200:
-                    if _wants_token(response) and not lens_auth_headers(lens_url):
+                    body = _health_body(response)
+                    if body.get("api_token_required") is True and not lens_auth_headers(lens_url):
                         raise SystemExit(
                             f"lens at {lens_url} needs its service token: set ARGUS_LENS_API_TOKEN for lens and for "
                             "the bake (over plain http, list the lens host:port in ARGUS_PLAIN_HTTP_KEY_HOSTS)"
                         )
-                    return
+                    return lens_version_record({"lens_version": body.get("version")})
                 last = f"HTTP {response.status}"
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last = str(exc)
@@ -312,13 +319,13 @@ def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> N
     raise SystemExit(f"lens at {lens_url} did not become ready ({last})")
 
 
-def _wants_token(health: Any) -> bool:
-    """True when a ``/health`` body says ``api_token_required``. An older lens, or a body that isn't JSON, doesn't."""
+def _health_body(health: Any) -> dict[str, Any]:
+    """The ``/health`` body, or ``{}`` when it isn't a JSON object."""
     try:
         body = json.load(health)
     except (ValueError, http.client.HTTPException):
-        return False
-    return isinstance(body, dict) and body.get("api_token_required") is True
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
 def _header_filename(name: str) -> str:
@@ -351,8 +358,8 @@ def _multipart(filename: str, content: bytes, mime: str) -> tuple[bytes, str]:
 def lens_auth_headers(lens_url: str) -> dict[str, str]:
     """The ``Authorization`` header for lens's write routes, or ``{}`` (argus-cortex ADR-0012, ADR-0015).
 
-    Cortex's ``peer_auth_headers`` reads ``LENS_API_TOKEN``, then ``ARGUS_LENS_API_TOKEN``, from the environment and
-    then the suite file, and keeps the token back over plain ``http://`` to a host that is neither loopback nor in
+    Cortex's ``peer_auth_headers`` reads ``ARGUS_LENS_API_TOKEN``, then the old ``LENS_API_TOKEN`` (the order lens 0.20
+    uses), each from the environment and then the suite file, and keeps the token back over plain ``http://`` to a host that is neither loopback nor in
     ``ARGUS_PLAIN_HTTP_KEY_HOSTS``. Cortex before 0.20 has no ``peer_auth_headers``. Only lens releases that predate
     service tokens install it, so nothing is sent then.
     """
@@ -360,7 +367,7 @@ def lens_auth_headers(lens_url: str) -> dict[str, str]:
         from argus_cortex.peers import peer_auth_headers
     except ImportError:
         return {}
-    return peer_auth_headers("lens", lens_url, "LENS_API_TOKEN")
+    return peer_auth_headers("lens", lens_url, "ARGUS_LENS_API_TOKEN", "LENS_API_TOKEN")
 
 
 def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
@@ -491,7 +498,7 @@ def stream_folder(
 
     if pending:
         print(f"captioning {len(pending)} image(s) via {lens_url} ({stats.baked} cached)", flush=True)
-        wait_until_ready(lens_url)
+        lens_version = wait_until_ready(lens_url)
         for path, sha256 in pending:
             rel = path.relative_to(root).as_posix()
             print(f"captioning {rel}", flush=True)
@@ -502,6 +509,8 @@ def stream_folder(
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
                 publish()
                 continue
+            if lens_version:
+                caption["lens_version"] = lens_version
             try:
                 _write_cache(cache, sha256, caption)
             except OSError as exc:

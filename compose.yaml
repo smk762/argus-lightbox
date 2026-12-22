@@ -22,19 +22,19 @@
 #
 # Default caption is hybrid. RAM++ supplies photo tags in this container, and
 # the sentence comes from Florence, or from Ollama / ComfyUI when a model is
-# named. WD14 is not loaded. The image is pinned to argus-lens 0.19.1
-# (LENS_TAG overrides it). Finished captions are rewritten with qwen3:8b on
-# OLLAMA_URL. ARGUS_REFINE=off keeps the assembled caption. With no Ollama
+# named. WD14 is not loaded. The image is pinned to argus-lens 0.20.0
+# (LENS_TAG overrides it; it has to be 0.20.0 or later). Finished captions are rewritten with qwen3:8b on
+# OLLAMA_URL. ARGUS_LENS_REFINE=off keeps the assembled caption. With no Ollama
 # URL, refinement stays off. WD14 remains the booru / anime opt-in:
-#   ARGUS_BACKEND=hybrid
-#   ARGUS_BACKEND=hybrid:wd14+openai-compat
+#   ARGUS_LENS_BACKEND=hybrid
+#   ARGUS_LENS_BACKEND=hybrid:wd14+openai-compat
 #   OLLAMA_URL=http://host.docker.internal:11434 OLLAMA_MODEL=qwen3-vl:8b-instruct \
 #     docker compose up --build
 #   COMFYUI_URL=http://host.docker.internal:8188 COMFYUI_MODEL=joycaption \
 #     docker compose up --build
 # OLLAMA_REFINE_MODEL names a rewriter other than qwen3:8b. It does not replace Florence.
 # Add RECAPTION=1 the first time the backend changes, or an older caption is kept.
-# A cloud backend still works: ARGUS_BACKEND=openai OPENAI_API_KEY=...
+# A cloud backend still works: ARGUS_LENS_BACKEND=openai OPENAI_API_KEY=...
 #
 # PHOTOS_LIMIT=20 caps how many images are captioned (sorted path order).
 
@@ -42,7 +42,7 @@ name: argus-lightbox
 
 services:
   lens:
-    image: ghcr.io/smk762/argus-lens:${LENS_TAG:-0.19.1}
+    image: ghcr.io/smk762/argus-lens:${LENS_TAG:-0.20.0}
     # How the suite finds this service (argus-cortex#212): argus-iris's node agents read these
     # labels and list it in the suite directory as peer "lens". The port is the one lens listens
     # on in this stack (docker/lens-backend.sh starts it on 8100, not the image's 8080).
@@ -54,8 +54,10 @@ services:
     environment:
       # The argus.peer label above, repeated for the process: lens reports it in /health as `peer`.
       ARGUS_PEER: lens
-      ARGUS_BACKEND: ${ARGUS_BACKEND:-}
-      ARGUS_REFINE: ${ARGUS_REFINE:-}
+      # Lens 0.20 renamed its settings to ARGUS_LENS_*. A value under the old name (ARGUS_BACKEND, ...) in .env or
+      # the shell still works here; the new name wins.
+      ARGUS_LENS_BACKEND: ${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-}}
+      ARGUS_LENS_REFINE: ${ARGUS_LENS_REFINE:-${ARGUS_REFINE:-}}
       # Own name first, then the suite-wide peer name (argus-cortex#209), so a host that sets
       # ARGUS_OLLAMA_URL / ARGUS_COMFYUI_URL for every Argus service needs nothing here.
       OLLAMA_URL: ${OLLAMA_URL:-${ARGUS_OLLAMA_URL:-}}
@@ -67,33 +69,33 @@ services:
       REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
       HF_TOKEN: ${HF_TOKEN:-}
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
-      ARGUS_OPENAI_COMPAT_BASE_URL: ${ARGUS_OPENAI_COMPAT_BASE_URL:-}
-      ARGUS_OPENAI_COMPAT_MODEL: ${ARGUS_OPENAI_COMPAT_MODEL:-}
-      ARGUS_OPENAI_COMPAT_API_KEY: ${ARGUS_OPENAI_COMPAT_API_KEY:-}
-      ARGUS_OPENAI_COMPAT_PROMPT: ${ARGUS_OPENAI_COMPAT_PROMPT:-}
-      ARGUS_REFINE_BASE_URL: ${ARGUS_REFINE_BASE_URL:-}
-      ARGUS_REFINE_MODEL: ${ARGUS_REFINE_MODEL:-}
-      ARGUS_REFINE_API_KEY: ${ARGUS_REFINE_API_KEY:-}
-      ARGUS_REFINE_VARIANTS: ${ARGUS_REFINE_VARIANTS:-}
-      ARGUS_REFINE_IMAGE: ${ARGUS_REFINE_IMAGE:-}
-      WD14_MODEL_REPO: ${WD14_MODEL_REPO:-}
-      RAM_MODEL_DIR: /cache/ram_plus
-      RAM_VOCAB_PACKS: ${RAM_VOCAB_PACKS:-}
+      ARGUS_LENS_OPENAI_COMPAT_BASE_URL: ${ARGUS_LENS_OPENAI_COMPAT_BASE_URL:-${ARGUS_OPENAI_COMPAT_BASE_URL:-}}
+      ARGUS_LENS_OPENAI_COMPAT_MODEL: ${ARGUS_LENS_OPENAI_COMPAT_MODEL:-${ARGUS_OPENAI_COMPAT_MODEL:-}}
+      ARGUS_LENS_OPENAI_COMPAT_API_KEY: ${ARGUS_LENS_OPENAI_COMPAT_API_KEY:-${ARGUS_OPENAI_COMPAT_API_KEY:-}}
+      ARGUS_LENS_OPENAI_COMPAT_PROMPT: ${ARGUS_LENS_OPENAI_COMPAT_PROMPT:-${ARGUS_OPENAI_COMPAT_PROMPT:-}}
+      ARGUS_LENS_REFINE_BASE_URL: ${ARGUS_LENS_REFINE_BASE_URL:-${ARGUS_REFINE_BASE_URL:-}}
+      ARGUS_LENS_REFINE_MODEL: ${ARGUS_LENS_REFINE_MODEL:-${ARGUS_REFINE_MODEL:-}}
+      ARGUS_LENS_REFINE_API_KEY: ${ARGUS_LENS_REFINE_API_KEY:-${ARGUS_REFINE_API_KEY:-}}
+      ARGUS_LENS_REFINE_VARIANTS: ${ARGUS_LENS_REFINE_VARIANTS:-${ARGUS_REFINE_VARIANTS:-}}
+      ARGUS_LENS_REFINE_IMAGE: ${ARGUS_LENS_REFINE_IMAGE:-${ARGUS_REFINE_IMAGE:-}}
+      ARGUS_LENS_WD14_MODEL_REPO: ${ARGUS_LENS_WD14_MODEL_REPO:-${WD14_MODEL_REPO:-}}
+      ARGUS_LENS_RAM_MODEL_DIR: /cache/ram_plus
+      ARGUS_LENS_RAM_VOCAB_PACKS: ${ARGUS_LENS_RAM_VOCAB_PACKS:-${RAM_VOCAB_PACKS:-}}
       HF_HOME: /cache/huggingface
-      WD14_MODEL_DIR: /cache/wd14
+      ARGUS_LENS_WD14_MODEL_DIR: /cache/wd14
       HF_TRUST_REMOTE_CODE: ${HF_TRUST_REMOTE_CODE:-false}
       # Peers lens reads itself: its own name, then the suite-wide one. Blank falls through to
       # the suite file mounted below.
-      LENS_OCR_URL: ${LENS_OCR_URL:-}
+      ARGUS_LENS_OCR_URL: ${ARGUS_LENS_OCR_URL:-${LENS_OCR_URL:-}}
       ARGUS_OCR_URL: ${ARGUS_OCR_URL:-}
-      LENS_POSE_URL: ${LENS_POSE_URL:-}
+      ARGUS_LENS_POSE_URL: ${ARGUS_LENS_POSE_URL:-${LENS_POSE_URL:-}}
       ARGUS_PUPPET_URL: ${ARGUS_PUPPET_URL:-}
       # Lens's service token (argus-cortex ADR-0012): every write
       # route (POST /caption included) wants `Authorization: Bearer <token>`, and with none set they
-      # answer 503, since lens listens on 0.0.0.0 here. The lightbox container gets the same values.
+      # answer 503, since lens listens on 0.0.0.0 here. The lightbox container gets the same value.
+      # LENS_API_TOKEN is the old name.
       # Blank falls through to the suite file.
-      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-}
-      LENS_API_TOKEN: ${LENS_API_TOKEN:-}
+      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
     entrypoint: ["/bin/sh", "/lens-backend.sh"]
     # Loopback only: lightbox reaches lens as http://lens:8100 on the compose network, and POST /caption
     # spends whatever provider keys are set, for anyone holding the token. LENS_BIND=0.0.0.0 publishes it
@@ -156,11 +158,10 @@ services:
       - "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"
     environment:
       LENS_URL: http://lens:8100
-      # The bake sends lens's token: these values, then the suite file. argus-cortex keeps a token back
+      # The bake sends lens's token: this value, then the suite file. argus-cortex keeps a token back
       # over plain http to a host that isn't loopback or listed here; lens:8100 is on this compose
       # network only.
-      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-}
-      LENS_API_TOKEN: ${LENS_API_TOKEN:-}
+      ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
       ARGUS_PLAIN_HTTP_KEY_HOSTS: lens:8100${ARGUS_PLAIN_HTTP_KEY_HOSTS:+,${ARGUS_PLAIN_HTTP_KEY_HOSTS}}
       PHOTOS_DIR: /photos
       PHOTOS_LIMIT: ${PHOTOS_LIMIT:-}
@@ -168,12 +169,13 @@ services:
       # "hybrid:ram+florence2" unless a backend is named (matching lens-backend.sh's default), so a tags-only
       # (ram), prose-only, or WD14 (hybrid) caption is not reused.
       # qwen3-8b is appended when OLLAMA_URL is set, so a 0.9 caption is not reused
-      # as a 0.10 rewrite. ARGUS_REFINE=off is its own suffix.
+      # as a 0.10 rewrite. ARGUS_LENS_REFINE=off is its own suffix.
       # ARGUS_OLLAMA_URL adds the same suffix, since lens falls back to it (both set: it appears
       # twice, which Compose can't avoid; that profile is simply captioned once more).
-      # The ARGUS_REFINE_* and ARGUS_OPENAI_COMPAT_* settings that change a caption are appended raw;
+      # The ARGUS_LENS_REFINE_* and ARGUS_LENS_OPENAI_COMPAT_* settings that change a caption are appended raw;
       # the bake hashes the key, so a URL or a prompt in it is fine. Unset, they add nothing.
-      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-hybrid:ram+florence2}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}${ARGUS_REFINE_BASE_URL:-}${ARGUS_REFINE_MODEL:-}${ARGUS_REFINE_VARIANTS:-}${ARGUS_REFINE_IMAGE:-}${ARGUS_OPENAI_COMPAT_MODEL:-}${ARGUS_OPENAI_COMPAT_PROMPT:-}}
+      # A value set under its old name gives the same key, so renaming a setting captions nothing again.
+      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_LENS_REFINE:-${ARGUS_REFINE:-}}${ARGUS_LENS_REFINE_BASE_URL:-${ARGUS_REFINE_BASE_URL:-}}${ARGUS_LENS_REFINE_MODEL:-${ARGUS_REFINE_MODEL:-}}${ARGUS_LENS_REFINE_VARIANTS:-${ARGUS_REFINE_VARIANTS:-}}${ARGUS_LENS_REFINE_IMAGE:-${ARGUS_REFINE_IMAGE:-}}${ARGUS_LENS_OPENAI_COMPAT_MODEL:-${ARGUS_OPENAI_COMPAT_MODEL:-}}${ARGUS_LENS_OPENAI_COMPAT_PROMPT:-${ARGUS_OPENAI_COMPAT_PROMPT:-}}}
       # The mount below is the example file unless FACET_LISTS_JSON names another one.
       FACET_LISTS_JSON: /facet_lists.json
     volumes:

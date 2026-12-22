@@ -677,7 +677,7 @@ def test_caption_file_sends_the_lens_token_and_never_on_a_redirect(tmp_path, mon
         server.shutdown()
         server.server_close()
     assert record["final_caption"] == _lens_payload()["final_caption"]
-    assert calls == [("lens", url, ("LENS_API_TOKEN",))]
+    assert calls == [("lens", url, ("ARGUS_LENS_API_TOKEN", "LENS_API_TOKEN"))]
     assert seen[0] == ("POST", "/caption", "Bearer tok-made-up")
     assert seen[1] == ("GET", "/moved", None)
 
@@ -737,7 +737,7 @@ def test_the_bake_stops_when_lens_wants_a_token_it_has_not_got(monkeypatch) -> N
             pass
 
         def do_GET(self) -> None:
-            body = b'{"status": "ok", "api_token_required": true}'
+            body = b'{"status": "ok", "version": "9.1.0", "api_token_required": true}'
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -751,10 +751,34 @@ def test_the_bake_stops_when_lens_wants_a_token_it_has_not_got(monkeypatch) -> N
         with pytest.raises(SystemExit, match="ARGUS_LENS_API_TOKEN"):
             wait_until_ready(url, timeout_s=5)
         _fake_cortex_peers(monkeypatch, [])
-        wait_until_ready(url, timeout_s=5)
+        assert wait_until_ready(url, timeout_s=5) == "9.1.0"
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_each_caption_keeps_the_version_of_the_lens_that_wrote_it(tmp_path, monkeypatch) -> None:
+    """A later bake, against a newer lens, must not relabel the captions an older one wrote."""
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    photos, out, cache = tmp_path / "photos", tmp_path / "data", tmp_path / "cache"
+    photos.mkdir()
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+
+    def bake(version: str | None) -> dict[str, str | None]:
+        monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: version)
+        folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+        index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        return {p["provenance"]["title"]: p["caption"].get("lens_version") for p in index["photos"]}
+
+    (photos / "a.jpg").write_bytes(_jpeg("#112233"))
+    assert bake("9.1.0") == {"a": "9.1.0"}
+    (photos / "b.jpg").write_bytes(_jpeg("#445566"))
+    assert bake("9.2.0") == {"a": "9.1.0", "b": "9.2.0"}
+    (out / "index.json").unlink()  # only the caption cache is left to say which lens wrote them
+    (photos / "c.jpg").write_bytes(_jpeg("#778899"))
+    assert bake(None) == {"a": "9.1.0", "b": "9.2.0", "c": None}
 
 
 def test_cache_write_failure_does_not_abort_stream_folder(tmp_path, monkeypatch, capsys) -> None:

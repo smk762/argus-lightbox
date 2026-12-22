@@ -195,7 +195,7 @@ def test_build_index_writes_renditions_and_prunes(tmp_path) -> None:
     assert stats.baked == len(SCENES)
     assert len(stats.skipped) == 3  # the duplicate, the missing bytes, the unreadable image
     index = json.loads((tmp_path / "index.json").read_text())
-    assert index["version"] == "1.4" and index["source"] == "fixture"
+    assert index["version"] == "1.5" and index["source"] == "fixture"
     assert index["categories"] == CATEGORIES
     photo = index["photos"][0]
     for key in ("id", "image", "thumb", "width", "height", "color", "caption", "explain", "compare", "facets", "exif"):
@@ -268,7 +268,7 @@ def test_regenerate_thumbs_keeps_everything_else(tmp_path) -> None:
 
     assert updated == 1 and len(skipped) == 1
     after = json.loads((out / "index.json").read_text())
-    assert after["version"] == "1.4" and after["generated_at"] == index["generated_at"]
+    assert after["version"] == "1.5" and after["generated_at"] == index["generated_at"]
     first, second = after["photos"]
     assert list(first)[: list(first).index("thumbs") + 1][-2:] == ["thumb", "thumbs"]
     assert [t["width"] for t in first["thumbs"]] == [240, 360, 480]
@@ -290,7 +290,7 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
             "backends": {"tag": "ram", "tag_model": "xinyu1205/recognize-anything-plus-model", "prose": "openai-compat",
                          "prose_model": "qwen3-vl:8b-instruct", "prompt_preset": "straightforward", "base_url": "x"},
             "monochrome": True},
-           {"prose_prompt": "straightforward"})  # fmt: skip
+           {"prose_prompt": "straightforward", "lens_version": "0.17.0"})  # fmt: skip
     executed = {}
 
     class Cursor:
@@ -335,7 +335,8 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
     }
     assert record.caption["monochrome"] is True
     assert record.load_bytes() == img.read_bytes()  # blob store miss falls back to the local uri
-    assert record.params == {"prose_prompt": "straightforward"}
+    assert record.caption["lens_version"] == "0.17.0"  # from caption.params: the lens that captioned, not this one
+    assert record.params == {"prose_prompt": "straightforward", "lens_version": "0.17.0"}
 
     list(tape_records("postgresql://x", limit=0))  # zero means none, not "no limit"
     assert executed["sql"] is _TAPE_SQL and executed["params"] == {"dataset": None, "limit": 0}

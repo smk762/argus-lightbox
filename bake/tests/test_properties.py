@@ -384,7 +384,7 @@ payloads = st.fixed_dictionaries(
     optional={
         "queue": st.one_of(st.none(), st.integers(-2, 3), st.booleans(), st.just("3"), st.just(1.5)),
         "source": st.one_of(st.sampled_from(["folder", "tape", "fixture", ""]), st.none(), st.integers()),
-        "version": st.just("1.4"),
+        "version": st.just("1.5"),
     },
 )
 
@@ -453,7 +453,7 @@ written_payloads = st.fixed_dictionaries(
     optional={
         "queue": st.sampled_from([0, -1, 2]),
         "source": st.sampled_from(["folder", "tape"]),
-        "version": st.just("1.4"),
+        "version": st.just("1.5"),
     },
 )
 # (the index file, the ids asked for, the option)
