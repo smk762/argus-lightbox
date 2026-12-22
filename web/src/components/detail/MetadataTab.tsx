@@ -37,7 +37,7 @@ function download(filename: string, text: string) {
 
 export function MetadataTab({ photo, lensVersion }: { photo: ListPhoto; lensVersion: string }) {
   const { exif, provenance, caption } = photo;
-  const hasExif = Object.keys(exif).length > 0;
+  const hasExif = Object.values(exif).some((v) => v != null && v !== "");
   const profile = (caption.profile ?? {}) as Record<string, string>;
   return (
     <div className="space-y-6">
@@ -48,11 +48,11 @@ export function MetadataTab({ photo, lensVersion }: { photo: ListPhoto; lensVers
             <Row label="Camera">{exif.camera}</Row>
             <Row label="Lens">{exif.lens}</Row>
             <Row label="Focal length">
-              {exif.focal_length_mm !== undefined
+              {exif.focal_length_mm != null
                 ? `${exif.focal_length_mm} mm${exif.focal_length_35mm ? ` (${exif.focal_length_35mm} mm eq.)` : ""}`
                 : undefined}
             </Row>
-            <Row label="Aperture">{exif.aperture !== undefined ? `ƒ/${exif.aperture}` : undefined}</Row>
+            <Row label="Aperture">{exif.aperture != null ? `ƒ/${exif.aperture}` : undefined}</Row>
             <Row label="Shutter">{exif.shutter}</Row>
             <Row label="ISO">{exif.iso}</Row>
             <Row label="Taken">{exif.taken_at && new Date(exif.taken_at).toLocaleString()}</Row>

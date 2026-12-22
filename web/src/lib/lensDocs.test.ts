@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { checkIndex } from "./data";
 import {
+  LENS_HANDBOOK,
+  LENS_SECTIONS,
+  type LensSection,
   captionSettings,
   captionedBy,
   lensDocUrl,
@@ -80,6 +83,18 @@ describe("lensSource", () => {
     expect(lensDocUrl("refine", "")).toBe(`${blob}/dev/docs/refinement.md`);
     // A section that stayed in the README keeps its anchor.
     expect(lensDocUrl("assembly", "0.16.0")).toBe(`${blob}/v0.16.0/README.md#what-the-assembly-pipeline-does`);
+  });
+});
+
+// ADR-0016: the handbook publishes lens's docs at `dev`; help links stay at the baked version.
+describe("lens docs stay version-matched", () => {
+  it.each(["data", "data-tape"])("%s: every help link is pinned to the baked lens version, never the handbook", (dir) => {
+    const version = load(dir).lens_version;
+    for (const section of Object.keys(LENS_SECTIONS) as LensSection[]) {
+      const url = lensDocUrl(section, version);
+      expect(url).toContain(`/blob/${lensSource(version).ref}/`);
+      expect(url.startsWith(LENS_HANDBOOK)).toBe(false);
+    }
   });
 });
 

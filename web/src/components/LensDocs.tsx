@@ -4,7 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { loadIndex } from "@/lib/data";
-import { LENS_SECTIONS, type LensSection, captionSettings, lensPypiUrl, lensSource, lensTreeUrl } from "@/lib/lensDocs";
+import {
+  LENS_HANDBOOK,
+  LENS_SECTIONS,
+  type LensSection,
+  captionSettings,
+  lensPypiUrl,
+  lensSource,
+  lensTreeUrl,
+} from "@/lib/lensDocs";
 import type { CaptionParams } from "@/lib/types";
 
 import { HostedDemoStrip } from "./DemoStrip";
@@ -135,7 +143,12 @@ export function LensDocs({
 
           <p className="text-caption text-text-muted">
             These links open lens&apos;s README and reference docs at the version above, so they match the captions in
-            this gallery. A reference that lens added after that version opens at the first release that has it.
+            this gallery. A reference that lens added after that version opens at the first release that has it. For
+            lens as it is now, read{" "}
+            <ExternalLink href={LENS_HANDBOOK} className={LINK}>
+              the current argus-lens docs
+            </ExternalLink>{" "}
+            in the Argus handbook.
           </p>
         </main>
 

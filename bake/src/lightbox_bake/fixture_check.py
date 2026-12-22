@@ -16,7 +16,7 @@ from lightbox_bake.fixture import fixture_records
 from lightbox_bake.index import build_index
 
 RANDOM_KEYS = frozenset({"training", "training_prose"})
-_SKIP = frozenset({"status.json"})
+_SKIP = frozenset({"status.json", ".index.lock"})
 
 
 def _stable(value: object, key: str = "") -> object:

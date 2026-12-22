@@ -84,6 +84,16 @@ def backends_record(payload: dict[str, Any]) -> dict[str, str] | None:
     return record or None
 
 
+def monochrome_record(payload: dict[str, Any]) -> bool:
+    """Whether lens found no colour in the pixels (``metadata.monochrome``), on the wire or from our cache.
+
+    Assembly folds the bare colour tags into ``monochrome`` when it is set. The raw tags and prose don't say so,
+    so recomposing without it would report a false ``drift``.
+    """
+    metadata = payload.get("metadata")
+    return payload.get("monochrome") is True or (isinstance(metadata, dict) and metadata.get("monochrome") is True)
+
+
 def refine_record(payload: dict[str, Any]) -> dict[str, Any] | None:
     """Keep the rewrite lens recorded, whether it arrived on the wire or from our cache.
 
@@ -182,6 +192,8 @@ def tape_records(pg_url: str, *, dataset: str | None = None, limit: int | None =
             caption["refine"] = refine
         if (backends := backends_record({"metadata": caption_meta})) is not None:
             caption["backends"] = backends
+        if monochrome_record({"metadata": caption_meta}):
+            caption["monochrome"] = True
         yield SourceRecord(
             uri=uri,
             sha256=sha256,

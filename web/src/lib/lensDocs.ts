@@ -1,15 +1,17 @@
 // Where the gallery points for argus-lens docs, and the "Captioned by" line built from recorded data.
 //
-// Until lens's docs are imported into /docs (#21), every help link goes to lens's README or docs/ files
-// at the source the gallery was baked with: the release tag for a release, the commit for a dev build.
+// Lens's docs are not imported here: argus-handbook publishes them, at lens's `dev` (ADR-0016). Help links
+// go to lens's README or docs/ files on GitHub at the source the gallery was baked with, so they match its
+// captions: the release tag for a release, the commit for a dev build.
 // A section that lens added later (`since`) links to the first release that has it when the bake is older,
 // and a section that lens moved (`moved`) links to its new place from the release that moved it.
-// Keeping the links here means the import only has to change this file.
 
 import type { CaptionParams, CaptionRecord } from "./types";
 
 export const LENS_REPO = "https://github.com/smk762/argus-lens";
 const PYPI = "https://pypi.org/project/argus-lens";
+/** Lens's current docs, as argus-handbook publishes them from lens's `dev`. */
+export const LENS_HANDBOOK = "https://docs.dragonhound.dev/packages/lens/";
 
 interface SectionDef {
   anchor: string;

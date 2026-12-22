@@ -14,7 +14,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -31,7 +30,7 @@ from lightbox_bake.index import (
     renditions_present,
     write_gallery,
 )
-from lightbox_bake.sources import SourceRecord, backends_record, refine_record
+from lightbox_bake.sources import SourceRecord, backends_record, monochrome_record, refine_record
 
 # Same set lens's filesystem connector walks, plus ``.tif`` (common on cameras;
 # the upload endpoint captions bytes, so the suffix only decides what we send).
@@ -128,6 +127,8 @@ def caption_record(payload: dict[str, Any]) -> dict[str, Any]:
     backends = backends_record(payload)
     if backends is not None:
         record["backends"] = backends
+    if monochrome_record(payload):
+        record["monochrome"] = True
     return record
 
 
@@ -179,8 +180,16 @@ def _read_cache(cache: Path | None, sha256: str) -> dict[str, Any] | None:
         return None
 
 
+def _has_chosen_caption(path: Path) -> bool:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("caption_chosen") is True
+
+
 def prune_cache(cache: Path | None, keep: set[str]) -> int:
-    """Delete caption files whose sha256 is not in *keep*. Returns how many were removed."""
+    """Delete caption files whose sha256 is not in *keep*, keeping user-chosen captions. Returns how many were removed."""
     if cache is None or not cache.is_dir():
         return 0
     removed = 0
@@ -188,6 +197,8 @@ def prune_cache(cache: Path | None, keep: set[str]) -> int:
         if not path.is_file() or not path.name.endswith(".json"):
             continue
         if path.name.split(".", 1)[0] not in keep:
+            if _has_chosen_caption(path):
+                continue
             path.unlink()
             removed += 1
     return removed
@@ -219,6 +230,7 @@ def remember_caption_choice(cache: Path, sha256: str, *, final_caption: str, sel
         return False
     payload["final_caption"] = final_caption
     payload["selected_category"] = selected_category
+    payload["caption_chosen"] = True
     _replace_json(path, payload)
     return True
 
@@ -227,13 +239,23 @@ def _replace_json(dest: Path, payload: dict[str, Any]) -> None:
     """Write *payload* to *dest* through a temp file of its own, so two writers of one hash never share a temp file.
 
     The temp name ends in ``.tmp``, so :func:`prune_cache` never mistakes a leftover one for a caption.
+    Using ``os.open`` with ``0o666`` preserves the normal process umask instead of ``mkstemp``'s ``0o600``.
     """
-    fd, name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
-    tmp = Path(name)
+    for _ in range(10):
+        tmp = dest.parent / f".{dest.name}.{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError(f"could not create a unique temp file for {dest}")
     try:
         # backslashreplace: a lone surrogate is written as its JSON escape (see index._atomic_json).
         with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as handle:
             json.dump(payload, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
         tmp.replace(dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -250,6 +272,8 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
         stored["refine"] = caption["refine"]
     if isinstance(caption.get("backends"), dict):
         stored["backends"] = caption["backends"]
+    if caption.get("monochrome") is True:
+        stored["monochrome"] = True
     _replace_json(dest, stored)
 
 
@@ -478,7 +502,10 @@ def stream_folder(
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
                 publish()
                 continue
-            _write_cache(cache, sha256, caption)
+            try:
+                _write_cache(cache, sha256, caption)
+            except OSError as exc:
+                print(f"  warning: could not cache {rel}: {exc}", file=sys.stderr)
             _add_photo(_record(path, sha256, caption), out, photos, stats)
             publish()
     elif stats.baked:

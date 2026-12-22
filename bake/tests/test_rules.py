@@ -169,15 +169,164 @@ def _compose_lines() -> list[str]:
     return [line.split("#", 1)[0].strip() for line in (REPO / "compose.yaml").read_text().splitlines()]
 
 
+def _strip_yaml_comment(raw: str) -> str:
+    quote: str | None = None
+    escaped = False
+    for i, ch in enumerate(raw):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quote = None
+        elif quote == "'":
+            if ch == "'":
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or raw[i - 1] in (" ", "\t")):
+            return raw[:i]
+    return raw
+
+
+def _unquote_yaml_scalar(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def _compose_ports(text: str) -> list[str | dict[str, str]]:
+    """Collect every port mapping under ``services.<name>.ports`` in short or long syntax."""
+    entries: list[str | dict[str, str]] = []
+    in_services = False
+    services_indent = 0
+    ports_indent: int | None = None
+    current_dict: dict[str, str] | None = None
+    dict_indent: int | None = None
+
+    for raw in text.splitlines():
+        line = _strip_yaml_comment(raw).rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+
+        if indent == 0:
+            in_services = stripped == "services:"
+            services_indent = indent
+            ports_indent = None
+            current_dict = None
+            dict_indent = None
+            continue
+        if not in_services or indent <= services_indent:
+            continue
+
+        is_seq_item = stripped == "-" or stripped.startswith("- ")
+        if ports_indent is not None and (indent < ports_indent or (indent == ports_indent and not is_seq_item)):
+            ports_indent = None
+            current_dict = None
+            dict_indent = None
+
+        if ports_indent is None:
+            if stripped == "ports:":
+                ports_indent = indent
+            continue
+
+        if is_seq_item:
+            item = stripped[1:].strip()
+            if not item:
+                current_dict = {}
+                dict_indent = indent
+                entries.append(current_dict)
+            elif (": " in item or item.endswith(":")) and not item.startswith(("'", '"')):
+                key, val = item.split(":", 1)
+                current_dict = {key.strip(): _unquote_yaml_scalar(val)}
+                dict_indent = indent
+                entries.append(current_dict)
+            else:
+                current_dict = None
+                dict_indent = None
+                entries.append(_unquote_yaml_scalar(item))
+        elif current_dict is not None and dict_indent is not None and indent > dict_indent and ":" in stripped:
+            key, val = stripped.split(":", 1)
+            current_dict[key.strip()] = _unquote_yaml_scalar(val)
+    return entries
+
+
 def test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise() -> None:
     """Neither port is reachable from the LAN by default: the gallery has no login and POST /caption spends keys."""
-    published = [
-        line for line in _compose_lines() if line.startswith('- "') and line.rstrip('"').endswith((":8100", ":3000"))
-    ]
+    published = _compose_ports((REPO / "compose.yaml").read_text(encoding="utf-8"))
+    assert all(isinstance(entry, str) for entry in published), f"unexpected long-syntax port mapping: {published}"
     assert sorted(published) == [
-        '- "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"',
-        '- "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"',
+        "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100",
+        "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000",
     ]
+
+
+def test_compose_port_check_rejects_unquoted_single_quoted_and_long_syntax_ports(tmp_path, monkeypatch) -> None:
+    import sys
+
+    import pytest
+
+    base = (REPO / "compose.yaml").read_text(encoding="utf-8")
+    anchor = '      - "${LENS_BIND:-127.0.0.1}:${LENS_PORT:-8100}:8100"\n'
+    assert anchor in base
+    for extra in (
+        "      - 8100:8100\n",
+        "      - '3000:3000'\n",
+        '      - target: 8100\n        published: "8100"\n',
+    ):
+        (tmp_path / "compose.yaml").write_text(base.replace(anchor, anchor + extra, 1), encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+        with pytest.raises(AssertionError):
+            test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise()
+
+
+def test_strip_yaml_comment_preserves_mid_token_and_escaped_hashes() -> None:
+    assert _strip_yaml_comment("pattern: foo#bar # comment") == "pattern: foo#bar "
+    assert _strip_yaml_comment('val: "a\\"#b" # note') == 'val: "a\\"#b" '
+    assert _strip_yaml_comment('val: "a\\\\" # note') == 'val: "a\\\\" '
+    assert _strip_yaml_comment("# full comment") == ""
+    assert _strip_yaml_comment("color: #fff") == "color: "
+
+
+def test_compose_ports_parses_indentless_sequences() -> None:
+    compose = (
+        "services:\n"
+        "  web:\n"
+        "    ports:\n"
+        '    - "8100:8100"\n'
+        "    - 3000:3000\n"
+        "    environment:\n"
+        "      FOO: bar\n"
+        "  api:\n"
+        "    ports:\n"
+        "    - target: 8100\n"
+        '      published: "8100"\n'
+        "    -\n"
+        "      target: 3000\n"
+        '      published: "3000"\n'
+        "    environment:\n"
+        "      BAR: baz\n"
+    )
+    assert _compose_ports(compose) == [
+        "8100:8100",
+        "3000:3000",
+        {"target": "8100", "published": "8100"},
+        {"target": "3000", "published": "3000"},
+    ]
+
+
+def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None:
+    import re
+
+    lines = _compose_lines()
+    key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
+    match = re.search(r"\$\{ARGUS_BACKEND:-([^}]+)\}", key)
+    assert match is not None
+    assert match.group(1) == "hybrid:ram+florence2"
 
 
 def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:

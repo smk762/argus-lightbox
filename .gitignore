@@ -8,6 +8,7 @@ __pycache__/
 .hypothesis/
 .env
 facet_lists.json
+.index.lock
 
 # Node (web/)
 node_modules/

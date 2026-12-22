@@ -107,14 +107,16 @@ export const theDemoNeverWritesACaptionChoice = always(
   () => captionChoice.current.enabled.length === 0 && !captionChoice.current.posted,
 );
 
+const LOCATION_RE = /\b(gps|latitude|longitude)\b|\d+°\s*\d+['′]|(?<![\d.])-?\d{1,2}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}(?![\d.])/i;
+
 const locationText = extract((state) => {
   const panel = state.document.querySelector("#panel-metadata");
   if (!panel) return [];
-  // Labels and camera values only: the section hint itself says "GPS is never published".
-  const camera = panel.querySelector("section")?.querySelectorAll("dd") ?? [];
-  return [...panel.querySelectorAll("dt"), ...camera]
+  // Labels and values across every section: the Camera section's hint ("GPS is never published")
+  // sits in a heading, not a <dt>/<dd>.
+  return [...panel.querySelectorAll("dt, dd")]
     .map((el) => el.textContent ?? "")
-    .filter((text) => /\b(gps|latitude|longitude)\b/i.test(text));
+    .filter((text) => LOCATION_RE.test(text));
 });
 
 export const metadataShowsNoLocation = always(() => locationText.current.length === 0);

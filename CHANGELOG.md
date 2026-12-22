@@ -4,9 +4,28 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-`index.json` has its own contract version (currently `1.3`), documented in `bake/src/lightbox_bake/index.py`.
+`index.json` has its own contract version (currently `1.4`), documented in `bake/src/lightbox_bake/index.py`.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-22
+
+### Changed
+
+- **Upgrading a folder gallery that doesn't set `ARGUS_BACKEND` captions every photo again, once.** The default `CAPTION_CACHE_KEY` in `compose.yaml` said `ram` where lens ran `hybrid:ram+florence2`, so tags-only and hybrid captions could share a cache entry. It now names the hybrid default. Captions picked with "Use as final" before the upgrade are not carried over: they stay in the old cache files. To keep the old captions and choices, set `CAPTION_CACHE_KEY` in `.env` to the value the old file gave: `ram`, followed by any Ollama, ComfyUI, refine and OpenAI-compatible settings you use, in the order `compose.yaml` lists them (#102).
+
+### Fixed
+
+- A black-and-white photo no longer shows a false "differs from what this lens version would assemble" note, or `black` and `white` in the Explain and Compare tabs where lens used `monochrome`. The bake now keeps lens's `metadata.monochrome` as `caption.monochrome` and recomposes with it. That's `index.json` **1.4**, an additive change. In a folder gallery, photos captioned before this keep the old result until `RECAPTION=1` (#58).
+- The hosted demo's tape is baked again with that fix, using argus-lens 0.17.0, the release that captioned it. Explain, Compare and the filters change for its 11 black-and-white photos; no caption changed (#58).
+- Switching `PHOTOS_DIR` and back keeps the captions picked with "Use as final". The bake no longer prunes a cache entry that holds one; `make purge` still clears everything. Only choices made from this version on are marked (#105).
+- Picking a final caption while a folder is still being captioned can no longer lose an update to `index.json`: the bake now takes the same lock as the caption choice (#100).
+- A caption that can't be written to the cache logs a warning and the bake goes on, where it stopped the whole bake. Cache files follow the umask (they were `0600`), and `index.json` and the cache are flushed to disk before they replace the old file (#100).
+- The Metadata tab leaves out an EXIF value that is `null`, where it showed "null mm" or "ƒ/null" (#101).
+
+### Added
+
+- `/docs` links to lens's current docs in the [Argus handbook](https://docs.dragonhound.dev/packages/lens/). The section links stay at the lens version the gallery was baked with. Lens's docs are not imported into this site (ADR-0016, proposed; #21).
 
 ## [0.3.0] - 2026-12-21
 
@@ -29,13 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Python 3.12 is the bake's floor** (was 3.11), and the image runs on Python 3.13 (was 3.12). CI tests both, and ruff targets `py312` (#89).
-- CI uses argus-ci v1.4.0 (`suite-rules`, `suite-check`, `pages-deploy`). Its new `cortex-util-copy` hit, `folder.file_sha256`, is baselined: the bake's cortex comes through argus-lens, which caps it below 0.21, and `argus_cortex.hashing.sha256_file` is newer than that. The argus-cortex pin is unchanged for the same reason.
-- **Security:** `compose.yaml` publishes the gallery and lens on `127.0.0.1` only (were every interface). The gallery serves the whole photo folder without a login, and lens's `POST /caption` is unauthenticated and spends whatever provider keys are set. `LIGHTBOX_BIND=0.0.0.0` and `LENS_BIND=0.0.0.0` restore the old exposure; the lightbox container still reaches lens as `http://lens:8100` on the compose network either way, and `docker/lens-backend.sh` keeps `--host 0.0.0.0` inside the container for that.
+- CI calls argus-ci at its `v1.4.0` release (`suite-rules`, `suite-check`, `pages-deploy`), pinned by commit SHA instead of the moving `@v1` tag; Dependabot proposes later releases as PRs. The suite-rules baseline tracks pre-existing hits (`agent-instruction-owners`, `data-path-join`, `dockerfile-user-copy`, and `cortex-util-copy` for `folder.file_sha256`, since the bake's cortex comes through argus-lens below 0.21, before `argus_cortex.hashing.sha256_file`).
+- **Security:** `compose.yaml` publishes the gallery and lens on `127.0.0.1` only (were every interface). The gallery serves the whole photo folder without a login, and before lens 0.19.1, lens's `POST /caption` was unauthenticated and spent whatever provider keys are set (and still spends them for anyone holding the token). `LIGHTBOX_BIND=0.0.0.0` and `LENS_BIND=0.0.0.0` restore the old exposure; the lightbox container still reaches lens as `http://lens:8100` on the compose network either way, and `docker/lens-backend.sh` keeps `--host 0.0.0.0` inside the container for that.
 - The caption cache key also covers `ARGUS_REFINE_BASE_URL`, `ARGUS_REFINE_MODEL`, `ARGUS_REFINE_VARIANTS`, `ARGUS_REFINE_IMAGE`, `ARGUS_OPENAI_COMPAT_MODEL` and `ARGUS_OPENAI_COMPAT_PROMPT`, so changing the rewriter or the prose model re-captions instead of reusing the old caption. Unset, they leave the key (and existing caches) as they were.
 - CI's `dh-shared` job checks the vendored shared layer against the manifest committed in `web/vendor/dh/`, so its result depends only on the commit. The comparison with dragonhound.dev's live manifest still runs, but no longer fails the job.
 - `rules.test.ts` catches more raw colours (named colours in quotes, `hwb()`/`lab()`/`lch()`/`color()`/`color-mix()`, Tailwind palette classes like `text-white`), stray hex on the same line as the `--dh-accent` override, and font sizes set through `var()`, `clamp()`, `calc()` or a unit it can't size. It found the Metadata tab's "Download .txt" button using `text-white` on the accent; that's `text-on-accent` now.
-- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
-- CI calls argus-ci at its `v1.2.0` release (suite-rules, suite-check, pages-deploy). The suite-rules baseline takes the hits of the rules new to it (`agent-instruction-owners` 2, `data-path-join` 2, `dockerfile-user-copy` 2) as their to-do list.
 - **Breaking: captioning a folder needs a lens service token.** `compose.yaml` pins argus-lens **0.19.1** (was 0.10.0), which refuses every `POST` without `ARGUS_LENS_API_TOKEN`. **Upgrading:** set it in `.env` or `/etc/argus/suite.env` before `docker compose up` (#79). The bake requires argus-lens 0.19.0 or later. The lens image runs as uid 1000, so `lightbox-cache-owner` now gives it the `lens-models` volume too. The lens container reports argus-cortex's health contract, so the suite directory lists it as on contract, and records which models made each caption. `LENS_TAG` still overrides the pin. Captions cached by the older lens are kept until the cache key changes or `RECAPTION=1` is set.
 - The lens help links follow lens 0.16.0's docs split (smk762/argus-lens#171): from 0.16.0 on, "Features and backends", "Command-line interface", "Refinement" and "XMP sidecars and Immich" link to `docs/backends.md`, `docs/usage.md#cli`, `docs/refinement.md` and `docs/immich.md`, because those README anchors are gone. A gallery baked with an older lens keeps its README links.
 - The lightbox container in `compose.yaml` is marked `# nosemgrep: service-peer-label` (the gallery UI, not a suite peer), so argus-ci's `service-peer-label` rule passes.
@@ -134,7 +151,8 @@ The first release: the standalone demo for argus-lens.
 - **Docs:** README, `docs/cli.md` (every subcommand and flag, and running without Docker), and the Argus suite map in `CLAUDE.md`.
 - **CI** on `dev` and `main`: ruff, pytest, eslint, tsc, vitest, the build, and the suite check.
 
-[Unreleased]: https://github.com/smk762/argus-lightbox/compare/v0.3.0...dev
+[Unreleased]: https://github.com/smk762/argus-lightbox/compare/v0.4.0...dev
+[0.4.0]: https://github.com/smk762/argus-lightbox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smk762/argus-lightbox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/smk762/argus-lightbox/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/smk762/argus-lightbox/releases/tag/v0.1.0

@@ -8,11 +8,12 @@ import sys
 import types
 
 import pytest
+from argus_lens.assembly.composer import compose_caption_result
 from PIL import Image
 
 from lightbox_bake.cli import main
 from lightbox_bake.exif import read_exif
-from lightbox_bake.explain import CATEGORIES, explain
+from lightbox_bake.explain import CATEGORIES, explain, target_profile
 from lightbox_bake.fixture import SCENES, fixture_records
 from lightbox_bake.images import THUMB_MAX, THUMB_WIDTHS, render
 from lightbox_bake.index import CaptionChoiceError, build_index, choose_final_caption, regenerate_thumbs, write_gallery
@@ -92,6 +93,34 @@ def test_explain_facets_compare_and_drift() -> None:
     )
 
 
+def test_a_black_and_white_photo_is_recomposed_as_lens_assembled_it() -> None:
+    tags, prose = "man, suit, black, white, pose", "A group of men posing in front of a building."
+    recorded = compose_caption_result(
+        trigger_word="",
+        tags=tags,
+        prose=prose,
+        target_profile=target_profile(None),
+        backend_name="hybrid",
+        monochrome=True,
+    )
+    caption = {
+        "final_caption": recorded.final_caption,
+        "caption_variants": recorded.caption_variants,
+        "selected_category": recorded.selected_category,
+        "raw_tags": tags,
+        "raw_prose": prose,
+        "backend_name": "hybrid",
+        "monochrome": True,
+    }
+    derived = explain(caption)
+    assert derived["explain"]["drift"] is False
+    assert "monochrome" in [t for terms in derived["explain"]["buckets"]["tags"].values() for t in terms]
+    assert derived["compare"]["hybrid"]["final_caption"] == recorded.final_caption
+    # Without the flag the colour words stay, which is the false drift this guards against.
+    del caption["monochrome"]
+    assert explain(caption)["explain"]["drift"] is True
+
+
 def test_unclassified_ordinary_tags_are_filterable_and_sexual_tags_are_not() -> None:
     caption = {
         "final_caption": "",
@@ -166,7 +195,7 @@ def test_build_index_writes_renditions_and_prunes(tmp_path) -> None:
     assert stats.baked == len(SCENES)
     assert len(stats.skipped) == 3  # the duplicate, the missing bytes, the unreadable image
     index = json.loads((tmp_path / "index.json").read_text())
-    assert index["version"] == "1.3" and index["source"] == "fixture"
+    assert index["version"] == "1.4" and index["source"] == "fixture"
     assert index["categories"] == CATEGORIES
     photo = index["photos"][0]
     for key in ("id", "image", "thumb", "width", "height", "color", "caption", "explain", "compare", "facets", "exif"):
@@ -239,7 +268,7 @@ def test_regenerate_thumbs_keeps_everything_else(tmp_path) -> None:
 
     assert updated == 1 and len(skipped) == 1
     after = json.loads((out / "index.json").read_text())
-    assert after["version"] == "1.3" and after["generated_at"] == index["generated_at"]
+    assert after["version"] == "1.4" and after["generated_at"] == index["generated_at"]
     first, second = after["photos"]
     assert list(first)[: list(first).index("thumbs") + 1][-2:] == ["thumb", "thumbs"]
     assert [t["width"] for t in first["thumbs"]] == [240, 360, 480]
@@ -259,7 +288,8 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
            {"target_category": "wardrobe"}, 2,
            {"refine": {"model": "qwen3:4b-instruct", "accepted": ["wardrobe"], "extra": 1},
             "backends": {"tag": "ram", "tag_model": "xinyu1205/recognize-anything-plus-model", "prose": "openai-compat",
-                         "prose_model": "qwen3-vl:8b-instruct", "prompt_preset": "straightforward", "base_url": "x"}},
+                         "prose_model": "qwen3-vl:8b-instruct", "prompt_preset": "straightforward", "base_url": "x"},
+            "monochrome": True},
            {"prose_prompt": "straightforward"})  # fmt: skip
     executed = {}
 
@@ -303,6 +333,7 @@ def test_tape_records_maps_lineage_rows(monkeypatch, tmp_path) -> None:
         "prose_model": "qwen3-vl:8b-instruct",
         "prompt_preset": "straightforward",
     }
+    assert record.caption["monochrome"] is True
     assert record.load_bytes() == img.read_bytes()  # blob store miss falls back to the local uri
     assert record.params == {"prose_prompt": "straightforward"}
 
@@ -580,3 +611,116 @@ def test_local_path_decodes_file_uris_and_reads_drive_letters(tmp_path, monkeypa
     (tmp_path / "C:").mkdir()
     (tmp_path / "C:" / "a.jpg").write_bytes(b"x")
     assert _local_path("C:/a.jpg") is not None
+
+
+def _solid(color: str) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _record(raw: bytes, *, sha256: str | None = None) -> SourceRecord:
+    caption = next(iter(fixture_records())).caption
+    return SourceRecord(uri="photo.jpg", sha256=sha256, caption=caption, load_bytes=lambda: raw)
+
+
+def test_finish_gallery_and_upsert_photo_wait_for_index_lock(tmp_path) -> None:
+    import fcntl
+    import threading
+
+    from lightbox_bake.index import finish_gallery, upsert_photo
+
+    raw1, raw2 = _solid("#112233"), _solid("#445566")
+    sha1, sha2 = hashlib.sha256(raw1).hexdigest(), hashlib.sha256(raw2).hexdigest()
+    assert upsert_photo(tmp_path, _record(raw1, sha256=sha1), source="folder", queue=0) is None
+
+    lock_path = tmp_path / ".index.lock"
+    with lock_path.open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        thread = threading.Thread(target=finish_gallery, args=(tmp_path,), kwargs={"source": "folder"})
+        thread.start()
+        thread.join(timeout=0.15)
+        try:
+            assert thread.is_alive(), "finish_gallery did not wait for .index.lock"
+            index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+            index["photos"][0]["caption"]["final_caption"] = "chosen-caption"
+            (tmp_path / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            thread.join(timeout=5)
+    after_finish = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    assert after_finish["photos"][0]["caption"]["final_caption"] == "chosen-caption"
+
+    with lock_path.open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        thread = threading.Thread(
+            target=upsert_photo, args=(tmp_path, _record(raw2, sha256=sha2)), kwargs={"source": "folder", "queue": 0}
+        )
+        thread.start()
+        thread.join(timeout=0.15)
+        try:
+            assert thread.is_alive(), "upsert_photo did not wait for .index.lock"
+            index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+            index["photos"][0]["caption"]["final_caption"] = "chosen-again"
+            (tmp_path / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            thread.join(timeout=5)
+    after_upsert = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    by_id = {p["id"]: p for p in after_upsert["photos"]}
+    assert by_id[sha1[:16]]["caption"]["final_caption"] == "chosen-again"
+    assert sha2[:16] in by_id
+
+
+def test_write_gallery_without_queue_waits_for_index_lock(tmp_path) -> None:
+    import fcntl
+    import threading
+
+    lock_path = tmp_path / ".index.lock"
+    with lock_path.open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        thread = threading.Thread(target=write_gallery, args=(tmp_path, []), kwargs={"source": "fixture"})
+        thread.start()
+        thread.join(timeout=0.15)
+        try:
+            assert thread.is_alive(), "write_gallery without queue did not wait for .index.lock"
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            thread.join(timeout=5)
+    assert (tmp_path / "index.json").is_file()
+
+
+def test_atomic_json_fsyncs_unique_temp_before_replace(tmp_path, monkeypatch) -> None:
+    import os
+    from pathlib import Path
+
+    events: list[tuple] = []
+    fd_names: dict[int, str] = {}
+    real_open = os.open
+    real_fsync = os.fsync
+    real_replace = Path.replace
+
+    def spy_open(path: str | bytes | os.PathLike[str] | os.PathLike[bytes], *args, **kwargs) -> int:
+        fd = real_open(path, *args, **kwargs)
+        fd_names[fd] = Path(os.fsdecode(path)).name
+        return fd
+
+    def spy_fsync(fd: int) -> None:
+        events.append(("fsync", fd_names.get(fd)))
+        real_fsync(fd)
+
+    def spy_replace(self: Path, target: Path | str) -> Path:
+        events.append(("replace", self.name, Path(target).name))
+        return real_replace(self, target)
+
+    monkeypatch.setattr(os, "open", spy_open)
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    monkeypatch.setattr(Path, "replace", spy_replace)
+
+    write_gallery(tmp_path, [], source="folder", queue=0)
+    index_replace = next(i for i, e in enumerate(events) if e[0] == "replace" and e[2] == "index.json")
+    temp_name = events[index_replace][1]
+    assert temp_name != "index.json.tmp"
+    assert any(e == ("fsync", temp_name) for e in events[:index_replace]), (
+        f"expected fsync of {temp_name} before replace, got {events}"
+    )

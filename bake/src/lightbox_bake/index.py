@@ -3,7 +3,7 @@
 Shape (``version`` 1.x)::
 
     {
-      "version": "1.3", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
+      "version": "1.4", "generated_at": ISO-8601, "source": "fixture" | "tape" | "folder",
       "lens_version": "0.7.0", "categories": ["identity", ...],
       "queue": 12,   # optional; folder bakes only. Images not yet captioned. 0 when the bake finished.
       "caption_params": {...},  # optional (1.1); the run settings every photo's caption was recorded with
@@ -17,6 +17,7 @@ Shape (``version`` 1.x)::
                     optional refine {model, accepted, skipped}             # as recorded
                     optional backends {tag, tag_model, prose, prose_model, prompt_preset}
                                        # (1.3) lens 0.17+'s metadata.backends, null sides left out
+                    optional monochrome                                    # (1.4) true when lens found no colour
         "explain":  {buckets, compaction_notes, subjects, drift},          # recomposed
         "compare":  {tags|prose|hybrid: {final_caption, caption_variants}} # when both raw outputs exist
         "facets":   {category: [terms], "people": [...]},
@@ -34,8 +35,11 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import os
 import re
-from collections.abc import Iterable
+import uuid
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -178,10 +182,23 @@ def render_photo(record: SourceRecord, out_dir: Path) -> tuple[dict | None, str 
     }, None
 
 
-def write_gallery(
+@contextmanager
+def _index_lock(out_dir: Path) -> Iterator[None]:
+    """Serialize live gallery read-modify-write calls on ``.index.lock``."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = out_dir / ".index.lock"
+    with lock_path.open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _write_gallery_locked(
     out_dir: Path, photos: list[dict], *, source: str, queue: int | None = None, caption_params: dict | None = None
 ) -> None:
-    """Atomically rewrite ``index.json``. ``queue`` is how many folder images are still uncaptioned."""
+    """Atomically rewrite ``index.json``. Caller holds ``_index_lock``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     index = {
         "version": INDEX_VERSION,
@@ -208,13 +225,36 @@ def write_gallery(
         (out_dir / "status.json").unlink(missing_ok=True)
 
 
+def write_gallery(
+    out_dir: Path, photos: list[dict], *, source: str, queue: int | None = None, caption_params: dict | None = None
+) -> None:
+    """Atomically rewrite ``index.json``. ``queue`` is how many folder images are still uncaptioned."""
+    with _index_lock(out_dir):
+        _write_gallery_locked(out_dir, photos, source=source, queue=queue, caption_params=caption_params)
+
+
 def _atomic_json(dest: Path, payload: dict) -> None:
-    tmp = dest.with_suffix(".json.tmp")
     # A lone surrogate (half an emoji from a cut-off model reply) cannot be UTF-8. backslashreplace writes it as
     # the JSON escape \udXXX, which reads back as the same string.
     text = json.dumps(payload, indent=1, ensure_ascii=False) + "\n"
-    tmp.write_text(text, encoding="utf-8", errors="backslashreplace")
-    tmp.replace(dest)
+    for _ in range(10):
+        tmp = dest.parent / f".{dest.name}.{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError(f"could not create a unique temp file for {dest}")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp.replace(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def upsert_photo(out_dir: Path, record: SourceRecord, *, source: str, queue: int) -> str | None:
@@ -224,20 +264,22 @@ def upsert_photo(out_dir: Path, record: SourceRecord, *, source: str, queue: int
     replaced = {photo["id"]} if photo is not None else set()
     if (declared := record_id(record)) is not None:
         replaced.add(declared)
-    photos = [item for item in read_photos(out_dir) if item["id"] not in replaced]
-    if photo is None:
-        write_gallery(out_dir, photos, source=source, queue=queue)
-        return reason
-    photos.append(photo)
-    write_gallery(out_dir, photos, source=source, queue=queue)
+    with _index_lock(out_dir):
+        photos = [item for item in read_photos(out_dir) if item["id"] not in replaced]
+        if photo is None:
+            _write_gallery_locked(out_dir, photos, source=source, queue=queue)
+            return reason
+        photos.append(photo)
+        _write_gallery_locked(out_dir, photos, source=source, queue=queue)
     return None
 
 
 def finish_gallery(out_dir: Path, *, source: str) -> None:
     """Mark the folder bake finished and drop renditions no longer in the index."""
-    photos = read_photos(out_dir)
-    write_gallery(out_dir, photos, source=source, queue=0)
-    _prune(out_dir, photos)
+    with _index_lock(out_dir):
+        photos = read_photos(out_dir)
+        _write_gallery_locked(out_dir, photos, source=source, queue=0)
+        _prune(out_dir, photos)
 
 
 # Variants lens writes beside the six categories. A chosen final caption has to be one of these.
@@ -270,14 +312,8 @@ def choose_final_caption(out_dir: Path, ids: list[str], category: str) -> dict[s
     if not wanted:
         raise CaptionChoiceError(400, "no photos selected")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = out_dir / ".index.lock"
-    with lock_path.open("a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            return _choose_locked(out_dir, wanted, chosen)
-        finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    with _index_lock(out_dir):
+        return _choose_locked(out_dir, wanted, chosen)
 
 
 def _choose_locked(out_dir: Path, ids: list[str], category: str) -> dict[str, list]:
@@ -323,7 +359,7 @@ def _choose_locked(out_dir: Path, ids: list[str], category: str) -> dict[str, li
             cache.append({"sha256": sha, "final_caption": text, "selected_category": category})
 
     source = str(payload.get("source") or "folder")
-    write_gallery(
+    _write_gallery_locked(
         out_dir,
         [photo for photo in photos if isinstance(photo, dict)],
         source=source,

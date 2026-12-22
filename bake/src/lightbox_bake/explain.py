@@ -2,7 +2,7 @@
 
 The tape stores each caption's final text, variants, and raw model output, but
 not the intermediate assembly state. ``compose_caption_result`` rebuilds that
-deterministically from the raw tags/prose, which gives the demo:
+deterministically from the raw tags/prose and lens's recorded ``monochrome`` flag, which gives the demo:
 
 * **explain** — per-category buckets (tags vs prose), compaction notes and the
   headcount estimate, for the "how this caption was built" panel;
@@ -42,8 +42,15 @@ def target_profile(profile: dict[str, Any] | None) -> CaptionTargetProfile:
     return CaptionTargetProfile(**{k: profile[k] for k in _PROFILE_FIELDS if profile.get(k) is not None})
 
 
-def _compose(tags: str, prose: str, profile: CaptionTargetProfile, backend: str):
-    return compose_caption_result(trigger_word="", tags=tags, prose=prose, target_profile=profile, backend_name=backend)
+def _compose(tags: str, prose: str, profile: CaptionTargetProfile, backend: str, monochrome: bool):
+    return compose_caption_result(
+        trigger_word="",
+        tags=tags,
+        prose=prose,
+        target_profile=profile,
+        backend_name=backend,
+        monochrome=monochrome,
+    )
 
 
 # Shipped with the package. Applied when FACET_LISTS_JSON is unset or the file is missing.
@@ -200,7 +207,9 @@ def explain(caption: dict[str, Any]) -> dict[str, Any]:
     profile = target_profile(caption.get("profile"))
     backend = caption.get("backend_name") or ""
 
-    result = _compose(raw_tags, raw_prose, profile, backend)
+    monochrome = caption.get("monochrome") is True
+
+    result = _compose(raw_tags, raw_prose, profile, backend, monochrome)
     accepted = _accepted_rewrites(caption)
     buckets = result.metadata.get("buckets", {})
     subjects = result.metadata.get("subjects")
@@ -220,7 +229,7 @@ def explain(caption: dict[str, Any]) -> dict[str, Any]:
     compare: dict[str, Any] = {}
     if raw_tags and raw_prose:
         for mode, tags, prose in (("tags", raw_tags, ""), ("prose", "", raw_prose), ("hybrid", raw_tags, raw_prose)):
-            composed = result if mode == "hybrid" else _compose(tags, prose, profile, backend)
+            composed = result if mode == "hybrid" else _compose(tags, prose, profile, backend, monochrome)
             compare[mode] = {"final_caption": composed.final_caption, "caption_variants": composed.caption_variants}
 
     return {

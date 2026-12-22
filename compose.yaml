@@ -165,14 +165,15 @@ services:
       PHOTOS_DIR: /photos
       PHOTOS_LIMIT: ${PHOTOS_LIMIT:-}
       RECAPTION: ${RECAPTION:-}
-      # "ram" unless a backend is named, so a prose-only or WD14 caption is not reused.
+      # "hybrid:ram+florence2" unless a backend is named (matching lens-backend.sh's default), so a tags-only
+      # (ram), prose-only, or WD14 (hybrid) caption is not reused.
       # qwen3-8b is appended when OLLAMA_URL is set, so a 0.9 caption is not reused
       # as a 0.10 rewrite. ARGUS_REFINE=off is its own suffix.
       # ARGUS_OLLAMA_URL adds the same suffix, since lens falls back to it (both set: it appears
       # twice, which Compose can't avoid; that profile is simply captioned once more).
       # The ARGUS_REFINE_* and ARGUS_OPENAI_COMPAT_* settings that change a caption are appended raw;
       # the bake hashes the key, so a URL or a prompt in it is fine. Unset, they add nothing.
-      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-ram}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}${ARGUS_REFINE_BASE_URL:-}${ARGUS_REFINE_MODEL:-}${ARGUS_REFINE_VARIANTS:-}${ARGUS_REFINE_IMAGE:-}${ARGUS_OPENAI_COMPAT_MODEL:-}${ARGUS_OPENAI_COMPAT_PROMPT:-}}
+      CAPTION_CACHE_KEY: ${CAPTION_CACHE_KEY:-${ARGUS_BACKEND:-hybrid:ram+florence2}${OLLAMA_MODEL:-}${OLLAMA_REFINE_MODEL:-}${COMFYUI_MODEL:-}${OLLAMA_URL:+qwen3-8b}${ARGUS_OLLAMA_URL:+qwen3-8b}${ARGUS_REFINE:-}${ARGUS_REFINE_BASE_URL:-}${ARGUS_REFINE_MODEL:-}${ARGUS_REFINE_VARIANTS:-}${ARGUS_REFINE_IMAGE:-}${ARGUS_OPENAI_COMPAT_MODEL:-}${ARGUS_OPENAI_COMPAT_PROMPT:-}}
       # The mount below is the example file unless FACET_LISTS_JSON names another one.
       FACET_LISTS_JSON: /facet_lists.json
     volumes:
