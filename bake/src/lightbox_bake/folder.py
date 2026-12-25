@@ -67,13 +67,20 @@ class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
         dest = urlparse(newurl)
         if dest.scheme not in ("http", "https"):
             raise urllib.error.URLError(f"refused redirect to non-http URL: {newurl}")
-        orig_port = orig.port or (443 if orig.scheme == "https" else 80)
-        dest_port = dest.port or (443 if dest.scheme == "https" else 80)
+        try:
+            orig_port = orig.port
+            dest_port = dest.port
+        except ValueError as exc:
+            raise urllib.error.URLError(f"refused redirect with invalid port: {newurl}") from exc
+        if orig_port is None:
+            orig_port = 443 if orig.scheme == "https" else 80
+        if dest_port is None:
+            dest_port = 443 if dest.scheme == "https" else 80
         same_host = (dest.hostname or "").lower() == (orig.hostname or "").lower()
-        same_port = dest_port == orig_port or (
+        same_scheme_and_port = (orig.scheme == dest.scheme and dest_port == orig_port) or (
             orig.scheme == "http" and dest.scheme == "https" and orig_port == 80 and dest_port == 443
         )
-        if not same_host or not same_port:
+        if not same_host or not same_scheme_and_port:
             raise urllib.error.URLError(f"refused redirect to another host or port: {newurl}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -487,13 +494,16 @@ def stream_folder(
     cached: list[tuple[Path, str, dict[str, Any]]] = []
     kept_sha: set[str] = set()
     unhashed = False  # a file that could not be read now; its cached caption must survive the prune
-    prior = {} if recaption else {str(photo["id"]): photo for photo in read_photos(out)}
+    existing = read_photos(out)
+    prior = {} if recaption else {str(photo["id"]): photo for photo in existing}
 
     def publish() -> None:
         write_gallery(out, photos, source="folder", queue=total - len(photos) - len(stats.skipped))
 
-    # Open the gallery before hashing so a large folder is not a blank port.
-    publish()
+    # Open the gallery before hashing when none is published yet, so a large folder is not a blank port.
+    # Never wipe an already published gallery with photos=[] before we have rebuilt it.
+    if not existing:
+        publish()
     for path in images:
         rel = path.relative_to(root).as_posix()
         try:
@@ -518,18 +528,23 @@ def stream_folder(
         cached.append((path, sha256, hit))
 
     for path, sha256, hit in cached:
-        kept = prior.get(sha256[:16])
-        if kept is not None and renditions_present(out, kept):
-            photos.append(kept)
-            stats.baked += 1
-            stats.drifted += bool((kept.get("explain") or {}).get("drift"))
-            continue
         _add_photo(_record(path, sha256, hit), out, photos, stats)
-    publish()
+    if unhashed and prior:
+        for photo_id, kept in prior.items():
+            if photo_id not in seen and renditions_present(out, kept):
+                seen.add(photo_id)
+                photos.append(kept)
+    if photos or not existing:
+        publish()
 
     if pending:
         print(f"captioning {len(pending)} image(s) via {lens_url} ({stats.baked} cached)", flush=True)
-        lens_version = wait_until_ready(lens_url)
+        try:
+            lens_version = wait_until_ready(lens_url)
+        except BaseException:
+            if (out / "index.json").is_file():
+                finish_gallery(out, source="folder")
+            raise
         for path, sha256 in pending:
             rel = path.relative_to(root).as_posix()
             print(f"captioning {rel}", flush=True)
@@ -538,7 +553,8 @@ def stream_folder(
             except (OSError, LensError, ValueError, json.JSONDecodeError) as exc:
                 stats.skipped.append(f"{rel}: {exc}")
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
-                publish()
+                if photos or not existing:
+                    publish()
                 continue
             if lens_version:
                 caption["lens_version"] = lens_version
@@ -551,6 +567,10 @@ def stream_folder(
     elif stats.baked:
         print(f"{stats.baked} cached caption(s); lens was not called", flush=True)
 
+    if stats.baked == 0 and existing:
+        # Nothing baked (every caption failed): leave the published gallery and its renditions in place.
+        stats.skipped.append(f"{out}: nothing baked; the existing gallery was left in place")
+        return stats
     finish_gallery(out, source="folder")
     # A capped walk, or one that could not read every file, must not throw away captions for files it never hashed.
     if limit is None and not unhashed:
