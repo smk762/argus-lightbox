@@ -1103,7 +1103,9 @@ def test_stream_folder_rebuilds_record_from_fresh_cache_and_path(tmp_path, monke
     import hashlib
 
     sha = hashlib.sha256(raw).hexdigest()
-    assert remember_caption_choice(cache, sha, final_caption="fresh cached caption", selected_category="setting") is True
+    assert (
+        remember_caption_choice(cache, sha, final_caption="fresh cached caption", selected_category="setting") is True
+    )
     old_path.rename(photos / "new_name.jpg")
 
     folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
