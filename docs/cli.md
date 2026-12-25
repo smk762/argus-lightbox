@@ -88,7 +88,7 @@ Serves the Next static export with a baked data directory mounted at `/data`. Un
 | `--html` | (required) | The static export (`web/out`). |
 | `--data` | (required) | The baked data directory. |
 | `--cache` | (none) | Caption cache to keep in step with chosen captions. |
-| `--host` | `0.0.0.0` | |
+| `--host` | `127.0.0.1` | Loopback by default; pass `--host 0.0.0.0` only when publishing behind a trusted proxy or inside Docker (`docker/entrypoint.sh` does this while `compose.yaml` binds loopback). |
 | `--port` | `3000` | |
 
 ```bash

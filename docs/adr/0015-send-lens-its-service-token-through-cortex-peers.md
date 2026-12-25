@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-09
 deciders: [smk762]
 supersedes: [9]
-superseded-by: []
+superseded-by: [17]  # token-order decision only; the rest of this decision stands
 tags: [bake, dependencies, suite, security]
 ---
 
