@@ -887,3 +887,46 @@ def test_regenerate_thumbs_preserves_concurrent_caption_choice_and_added_photo(t
     assert by_id[id1].get("thumbs")
     assert id2 in by_id
     assert added_img.is_file()
+
+
+def test_regenerate_thumbs_skips_entry_missing_thumb_key(tmp_path, monkeypatch) -> None:
+    import lightbox_bake.index as index_mod
+
+    blobs = tmp_path / "blobs"
+    blobs.mkdir()
+    out = tmp_path / "out"
+    (out / "thumbs").mkdir(parents=True)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "#225588").save(buf, "JPEG")
+    raw = buf.getvalue()
+    sha = hashlib.sha256(raw).hexdigest()
+    photo_id = sha[:16]
+    (blobs / sha).write_bytes(raw)
+    Image.new("RGB", (480, 360), "#225588").save(out / "thumbs" / f"{photo_id}.webp", "WEBP")
+    old_thumbs = [{"src": f"thumbs/240/{photo_id}.webp", "width": 240}]
+
+    index = {
+        "version": "1.1",
+        "generated_at": "2026-01-01T00:00:00+00:00",
+        "source": "folder",
+        "lens_version": "0.19.1",
+        "categories": CATEGORIES,
+        "photos": [{"id": photo_id, "sha256": sha, "thumb": f"thumbs/{photo_id}.webp", "thumbs": old_thumbs}],
+    }
+    (out / "index.json").write_text(json.dumps(index), encoding="utf-8")
+
+    real_thumb_set = index_mod.thumb_set
+
+    def drop_thumb(img, out_dir, pid, thumb_width):
+        res = real_thumb_set(img, out_dir, pid, thumb_width)
+        cur = json.loads((out_dir / "index.json").read_text(encoding="utf-8"))
+        cur["photos"][0].pop("thumb", None)
+        (out_dir / "index.json").write_text(json.dumps(cur), encoding="utf-8")
+        return res
+
+    monkeypatch.setattr(index_mod, "thumb_set", drop_thumb)
+    updated, skipped = regenerate_thumbs(out, blobs)
+    assert updated == 0 and skipped == []
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert after["photos"][0]["thumbs"] == old_thumbs

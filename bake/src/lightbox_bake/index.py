@@ -434,6 +434,9 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
             if thumbs is None:
                 photos.append(photo)
                 continue
+            if "thumb" not in photo:
+                photos.append(photo)
+                continue
             rebuilt: dict = {}
             for key, value in photo.items():
                 if key != "thumbs":

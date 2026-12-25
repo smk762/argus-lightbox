@@ -1,7 +1,7 @@
 name: Newest lens
 
-# CI installs the versions in bake/constraints.txt. This bakes against the newest argus-lens, argus-cortex and Pillow
-# that bake/pyproject.toml allows, and fails when one is newer than its pin, so a release still gets noticed. It never
+# This installs the newest argus-lens, argus-cortex and Pillow that bake/pyproject.toml allows (without
+# bake/constraints.txt), and fails when one is newer than its pin, so a release still gets noticed. It never
 # runs on a pull request. The steps before the last one say whether the bake still passes its tests and still writes
 # the same fixture. CLAUDE.md says how to move the pins.
 
@@ -42,7 +42,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           uv pip freeze | grep -E '^(argus-lens|argus-cortex|pillow)==' | sort > "$RUNNER_TEMP/newest"
-          if ! grep -E '^[a-z]' constraints.txt | sort | diff - "$RUNNER_TEMP/newest"; then
+          if ! grep -E '^(argus-lens|argus-cortex|pillow)==' constraints.txt | sort | diff - "$RUNNER_TEMP/newest"; then
             echo "::error::bake/constraints.txt is behind (< pinned, > newest). CLAUDE.md says how to move the pins."
             exit 1
           fi
