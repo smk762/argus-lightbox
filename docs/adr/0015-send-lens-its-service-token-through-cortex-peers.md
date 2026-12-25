@@ -1,9 +1,9 @@
 ---
-status: proposed
+status: superseded
 date: 2026-12-09
 deciders: [smk762]
 supersedes: [9]
-superseded-by: []
+superseded-by: [17]
 tags: [bake, dependencies, suite, security]
 ---
 

@@ -2,7 +2,7 @@
 status: proposed
 date: 2026-12-22
 deciders: [smk762]
-supersedes: []
+supersedes: [15]
 superseded-by: []
 tags: [compose, lens, settings]
 ---
