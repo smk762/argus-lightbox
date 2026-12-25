@@ -24,11 +24,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
-      - run: uv venv --python ${{ matrix.python-version }} && uv pip install -e ".[dev,tape]"
+      - run: uv venv --python ${{ matrix.python-version }} && uv pip install -c constraints.txt -e ".[dev,tape]"
       - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
       - run: .venv/bin/pytest -q
-      # The committed fixture (web/public/data) must be what the current bake writes. A lens or Pillow
-      # release can trip this too: run `make fixture` and commit the result.
+      # The committed fixture (web/public/data) must be what the current bake writes, with the
+      # versions in bake/constraints.txt. newest-lens.yml checks newer releases.
       - run: .venv/bin/lightbox-bake fixture --out ../web/public/data --check
 
   web:

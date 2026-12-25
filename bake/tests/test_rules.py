@@ -102,6 +102,17 @@ def test_the_fixture_stays_obviously_synthetic() -> None:
     assert index["photos"] and all(p["provenance"]["source"] == "synthetic fixture" for p in index["photos"])
 
 
+def test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens() -> None:
+    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    assert pins.keys() == {"argus-lens", "argus-cortex", "pillow"}
+    for path in ("Makefile", ".github/workflows/ci.yml"):
+        installs = [line for line in (REPO / path).read_text(encoding="utf-8").splitlines() if "pip install" in line]
+        assert installs and all("-c constraints.txt" in line for line in installs), path
+    image = f"image: ghcr.io/smk762/argus-lens:${{LENS_TAG:-{pins['argus-lens']}}}"
+    assert image in _compose_lines(), "compose.yaml and bake/constraints.txt name different argus-lens versions"
+
+
 def test_fixture_check_ignores_run_noise_and_flags_real_drift(tmp_path) -> None:
     fresh = tmp_path / "fresh"
     build_index(fixture_records(), fresh, source="fixture")

@@ -42,11 +42,12 @@ The rules a check enforces moved to [INVARIANTS.md](INVARIANTS.md). The one gap 
 
 ## Commands
 
-Setup: `make install` (runs `cd bake && uv venv && uv pip install -e ".[dev,tape]"` and `cd web && npm ci`). `make help` lists the targets. `make check` is what CI runs. After a bake change, run `make fixture` and commit the result. There's no host Node here; the Makefile falls back to `node:22-bookworm-slim` via Docker. Single tests: `cd bake && .venv/bin/pytest tests/test_bake.py::test_name -q`, `cd web && npx vitest run -t "name"`.
+Setup: `make install` (runs `cd bake && uv venv && uv pip install -c constraints.txt -e ".[dev,tape]"` and `cd web && npm ci`). `make help` lists the targets. `make check` is what CI runs. After a bake change, run `make fixture` and commit the result. There's no host Node here; the Makefile falls back to `node:22-bookworm-slim` via Docker. Single tests: `cd bake && .venv/bin/pytest tests/test_bake.py::test_name -q`, `cd web && npx vitest run -t "name"`.
 
 ## Conventions & gotchas
 
 - **`index.json` version** is currently `1.5`: an additive change is a minor bump, a breaking one a major.
+- **The fixture's pins:** `bake/constraints.txt` holds the argus-lens, argus-cortex and Pillow versions the fixture was baked with; CI and `make install` use them. To move one, open a PR of its own: edit the file (cortex to a version that lens release allows), set the same lens version as `LENS_TAG`'s default in `compose.yaml` and wherever the README and comments name it, then run `make clean install fixture check` and commit the fixture with the pin. `newest-lens.yml` fails weekly while a newer release is out (ADR-0018).
 - **A checked LLM rewrite** is stored as `caption.refine` and is not `explain.drift`; drift means the current assembly disagrees with the recorded caption.
 - **Unclassified tags** that miss the hint list are still facets: a known gap goes under its category, the rest under `detail`. The lists are `facet_lists.example.json`; `FACET_LISTS_JSON` replaces that file.
 - **The tape reader talks SQL to the lineage schema directly** (like lens's replay backend) and imports cortex only for the blob store, behind the `[tape]` extra. The folder bake also imports `argus_cortex.peers` for lens's service token, and sends none when the installed cortex predates 0.20 (ADR-0015).

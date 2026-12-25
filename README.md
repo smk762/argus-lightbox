@@ -150,7 +150,7 @@ These are build-time variables (inlined by Next.js), so rebuild after changing t
 make test        # bake pytest + web vitest (runs against the committed fixture)
 make lint        # ruff + eslint + tsc
 make check       # lint + test + build: what CI runs
-make fixture     # re-bake the fixture after changing bake/ or bumping lens
+make fixture     # re-bake the fixture after changing bake/ or moving a pin in bake/constraints.txt
 ```
 
 ## Roadmap

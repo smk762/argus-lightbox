@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The bake's messages about a missing lens service token name `LENS_API_TOKEN` as well as `ARGUS_LENS_API_TOKEN`, since either one works.
+- `make install` and CI install the argus-lens, argus-cortex and Pillow versions in `bake/constraints.txt`, the ones the committed fixture was baked with, so a new release no longer fails the fixture check on every open PR. A weekly workflow reports newer releases (#123).
 
 ### Security
 
