@@ -81,7 +81,7 @@ bake/.venv/bin/lightbox-bake thumbs --out web/public/data-tape --blobs /path/to/
 
 ## `python -m lightbox_bake.serve`
 
-Serves the Next static export with a baked data directory mounted at `/data`. Until `index.json` exists it answers `/` with a status page. It is also the only server that implements `POST /api/caption-choice`. The request body is `{"ids": [...], "category": "<variant>"}`. It changes the final caption in `index.json`, the XMP sidecar and, with `--cache`, the caption cache. It answers 409 while captions are still queued.
+Serves the Next static export with a baked data directory mounted at `/data`. Until `index.json` exists it answers `/` with a status page. It is also the only server that implements `POST /api/caption-choice`. The request body is `{"ids": [...], "category": "<variant>"}`. It changes the final caption in `index.json`, the XMP sidecar and, with `--cache`, the caption cache. It answers 409 while captions are still queued. This endpoint has no bearer-token authentication (it relies on loopback binding, `Host` allowlisting, `Sec-Fetch-Site`/`Origin` checks, and `Content-Type: application/json`), so put authentication in front of it before exposing `--host 0.0.0.0` beyond a trusted loopback proxy.
 
 | Flag | Default | |
 |---|---|---|

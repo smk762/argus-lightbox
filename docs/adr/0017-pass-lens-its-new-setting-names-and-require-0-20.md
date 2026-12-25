@@ -35,7 +35,8 @@ way round, so two different values made lens refuse every caption.
 - `compose.yaml` resolves every renamed setting once, new name first, for lens and for `CAPTION_CACHE_KEY`. The two
   containers get one token, as `ARGUS_LENS_API_TOKEN`.
 - `docker/lens-backend.sh` reads and exports only the new names.
-- `LENS_TAG` has to be 0.20.0 or later, because an older lens ignores the new names.
+- `LENS_TAG` should be 0.20.0 or later, because an older lens ignores the new names (documented requirement; not
+  enforced at startup).
 - `lens_auth_headers` asks for `ARGUS_LENS_API_TOKEN`, then `LENS_API_TOKEN`. This replaces the order in ADR-0015; the
   rest of that decision stands.
 

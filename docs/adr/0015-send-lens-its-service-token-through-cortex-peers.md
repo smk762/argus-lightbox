@@ -52,12 +52,18 @@ ADR-0009 lets the bake import nothing from cortex but the blob store, and
   suite settings directory into both, and lists `lens:8100` in the lightbox container's `ARGUS_PLAIN_HTTP_KEY_HOSTS`.
 - The rest of ADR-0009 stands: the lineage store is read with SQL, the blob store sits behind the `[tape]` extra, and
   the bake imports none of lens's server or CLI internals.
+- **Partial supersession:** ADR-0017 supersedes only the token-reading order (`ARGUS_LENS_API_TOKEN` before
+  `LENS_API_TOKEN`). Frontmatter uses `status: superseded` to satisfy `adr/check.py`, while the lazy
+  `peer_auth_headers` import, cortex import allowlist, and unredirected header above remain in force.
 
 ## Consequences
 
 - Good: one token lookup across the suite, with cortex's plain-http rule, and no change to the browser.
 - Bad: until lens releases with cortex 0.20, the bake sends no token even when one is set. A lens image newer than the
   bake's lens package then answers 401 or 503, and the bake's error names `ARGUS_LENS_API_TOKEN`.
+- Bad (accepted trade-off): listing `lens:8100` in `ARGUS_PLAIN_HTTP_KEY_HOSTS` sends the bearer token over plaintext
+  HTTP on the Docker Compose network. This assumes a trusted/isolated Compose network; `caption_file` sends the header
+  unredirected so it is not leaked onto redirects.
 
 ## When to revisit
 
