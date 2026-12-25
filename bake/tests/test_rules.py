@@ -172,8 +172,7 @@ def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> Non
         logical_runtime.append(buf.strip())
     last_logical_user_idx = [i for i, line in enumerate(logical_runtime) if line.upper().startswith("USER ")][-1]
     assert not any(
-        line.upper().startswith("RUN ") and "lightbox-bake" in line
-        for line in logical_runtime[:last_logical_user_idx]
+        line.upper().startswith("RUN ") and "lightbox-bake" in line for line in logical_runtime[:last_logical_user_idx]
     ), "a RUN step invokes lightbox-bake before USER lightbox"
     assert any(
         line.upper().startswith("ENTRYPOINT ") and "/entrypoint.sh" in line for line in runtime[last_user_idx + 1 :]
@@ -437,12 +436,14 @@ def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None
     expr = key.split(":", 1)[1].strip().strip('"')
     assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in expr
     base_env = {k: v for k, v in os.environ.items() if k not in ("ARGUS_LENS_BACKEND", "ARGUS_BACKEND")}
+
     def _eval(extra: dict[str, str]) -> str:
         return subprocess.check_output(
             ["bash", "-c", f'printf "%s" "{expr}"'],
             env={**base_env, **extra},
             text=True,
         )
+
     default_key = _eval({})
     ram_key = _eval({"ARGUS_LENS_BACKEND": "ram"})
     hybrid_key = _eval({"ARGUS_LENS_BACKEND": "hybrid"})
