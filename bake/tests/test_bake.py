@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -374,6 +375,47 @@ def test_provenance_maps_quarry_spelling() -> None:
     }
     assert _provenance({"license": "CC0", "licence": "PD"}, "/local/a.jpg") == {"license": "CC0"}
     assert _provenance({"attribution": "EN NOIR &amp; BLANC"}, "/a.jpg") == {"author": "EN NOIR & BLANC"}
+
+
+def test_provenance_urls_from_the_tape_are_published_only_when_http(monkeypatch, tmp_path) -> None:
+    """Quarry copies these fields from third-party pages, so index.json must not carry a ``javascript:`` link."""
+    img = tmp_path / "p.jpg"
+    img.write_bytes(_jpeg())
+    page = "https://commons.wikimedia.org/wiki/File:A.jpg"
+
+    def bake(uri: str, meta: dict) -> dict:
+        row = (uri, hashlib.sha256(img.read_bytes()).hexdigest(), meta, "final", {}, "", "", "ram", {}, 1, {}, {})
+        conn = types.SimpleNamespace(execute=lambda sql, params: None, fetchall=lambda: [row])
+        conn.cursor = lambda: contextlib.nullcontext(conn)
+        psycopg = types.SimpleNamespace(connect=lambda url: contextlib.nullcontext(conn))
+        blobs = types.SimpleNamespace(get=lambda key: img.read_bytes())
+        monkeypatch.setitem(sys.modules, "psycopg", psycopg)
+        monkeypatch.setattr("argus_cortex.store.open_blob_store", lambda: blobs)
+        build_index(tape_records("postgresql://x"), tmp_path / "out", source="tape")
+        [photo] = json.loads((tmp_path / "out" / "index.json").read_text())["photos"]
+        return photo["provenance"]
+
+    for bad in (
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "java\nscript:alert(1)",
+        "javascript&#58;alert(1)",  # the bake unescapes HTML, so the check has to come after that
+        "data:text/html,<script>alert(1)</script>",
+        "//evil.example/x",
+        "https:",
+        "http://[bad",
+        ["https://example.com/"],
+    ):
+        meta = {"author": "Ada", "author_url": bad, "licence": "PD", "licence_url": bad, "source_url": bad}
+        assert bake(str(img), meta) == {"author": "Ada", "license": "PD"}, bad
+        assert bake(page, meta) == {"author": "Ada", "license": "PD", "source_url": page}, bad
+
+    good = {
+        "author_url": "http://example.com/a?x=1&amp;y=2",
+        "license_url": "HTTPS://example.com/l",
+        "source_url": page,
+    }
+    assert bake(str(img), good) == {**good, "author_url": "http://example.com/a?x=1&y=2"}
 
 
 def _gallery_photo(photo_id: str, caption: dict) -> dict:

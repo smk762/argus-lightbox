@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bake's messages about a missing lens service token name `LENS_API_TOKEN` as well as `ARGUS_LENS_API_TOKEN`, since either one works.
 
+### Security
+
+- The bake drops a photo's `source_url`, `author_url` or `license_url` when it isn't an absolute http(s) URL, so a `javascript:` or `data:` link in scraped metadata never reaches `index.json`. The gallery already refused to link to one.
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed

@@ -10,6 +10,7 @@ suite-rules catalogue instead.
 |---|---|
 | GPS reaches the published output | `test_bake::test_exif_is_normalised_and_never_includes_gps`; for any tag values, `test_properties::test_read_exif_never_raises_stays_json_safe_and_ignores_gps` |
 | A rendition carries source metadata (EXIF, XMP, ICC, IPTC) | `test_rules::test_renditions_carry_no_source_metadata` |
+| A provenance URL that isn't absolute http(s) is published, or becomes a link | `test_bake::test_provenance_urls_from_the_tape_are_published_only_when_http`; `safeHref` in `lib.test.ts` |
 | The photo folder's path appears in the published index | `test_folder::test_folder_bake_caches_captions_and_hides_the_path` |
 | Folder mode writes into the photo folder | Same test (snapshots the folder before and after); `:ro` mount in `compose.yaml` |
 | Compose publishes the gallery or lens beyond loopback by default (no login on either; `POST /caption` spends keys) | `test_rules::test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise` |
