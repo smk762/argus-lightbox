@@ -24,6 +24,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
+      - run: uv lock --check
       - run: uv venv --python ${{ matrix.python-version }} && uv pip install -c constraints.txt -e ".[dev,tape]"
       - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
       - run: .venv/bin/pytest -q

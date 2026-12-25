@@ -8,6 +8,7 @@ import io
 import json
 import shutil
 import struct
+import tomllib
 from pathlib import Path
 
 from PIL import Image, ImageCms, IptcImagePlugin
@@ -111,6 +112,16 @@ def test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens(
         assert installs and all("-c constraints.txt" in line for line in installs), path
     image = f"image: ghcr.io/smk762/argus-lens:${{LENS_TAG:-{pins['argus-lens']}}}"
     assert image in _compose_lines(), "compose.yaml and bake/constraints.txt name different argus-lens versions"
+
+
+def test_bake_lockfile_exists_and_matches_the_fixture_pins() -> None:
+    lock_path = REPO / "bake" / "uv.lock"
+    assert lock_path.is_file(), "bake/uv.lock is missing"
+    versions = {pkg["name"]: pkg["version"] for pkg in tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]}
+    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    for name, version in pins.items():
+        assert versions.get(name) == version, f"uv.lock has {name}=={versions.get(name)}, constraints.txt has {version}"
 
 
 def test_fixture_check_ignores_run_noise_and_flags_real_drift(tmp_path) -> None:
