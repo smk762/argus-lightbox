@@ -685,9 +685,11 @@ def test_write_gallery_without_queue_waits_for_index_lock(tmp_path) -> None:
         thread.join(timeout=0.15)
         try:
             assert thread.is_alive(), "write_gallery without queue did not wait for .index.lock"
+            assert not (tmp_path / "index.json").exists(), "write_gallery wrote index.json while .index.lock was held"
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             thread.join(timeout=5)
+        assert not thread.is_alive(), "write_gallery did not finish after .index.lock was released"
     assert (tmp_path / "index.json").is_file()
 
 
@@ -739,9 +741,12 @@ def test_regenerate_thumbs_refuses_traversal_in_sha256_and_thumb_path(tmp_path) 
     outside_img.write_bytes(raw)
     (blobs / sha).symlink_to(outside_img)
 
-    # Also build a valid blob + real thumb outside out/ to verify thumb path traversal is refused.
-    good_raw = _jpeg()
+    # Also build a distinct valid blob + real thumb outside out/ to verify thumb path traversal is refused.
+    good_buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "#aa3344").save(good_buf, "JPEG")
+    good_raw = good_buf.getvalue()
     good_sha = hashlib.sha256(good_raw).hexdigest()
+    assert good_sha != sha
     (blobs / good_sha).write_bytes(good_raw)
     outside_thumb = tmp_path / "outside.webp"
     Image.new("RGB", (480, 360), "#336699").save(outside_thumb, "WEBP")
