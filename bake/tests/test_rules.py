@@ -159,9 +159,21 @@ def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> Non
     assert user_indices, "the runtime stage sets no USER, so the bake and the server run as root"
     last_user_idx = user_indices[-1]
     assert runtime[last_user_idx].split(None, 1)[1] == "lightbox"
-    assert not any(line.upper().startswith("RUN ") and "lightbox-bake" in line for line in runtime[:last_user_idx]), (
-        "a RUN step invokes lightbox-bake before USER lightbox"
-    )
+    # Join backslash-continued lines into logical instructions so multi-line RUNs cannot hide lightbox-bake.
+    logical_runtime: list[str] = []
+    buf = ""
+    for line in runtime:
+        if line.endswith("\\"):
+            buf += line[:-1] + " "
+        else:
+            logical_runtime.append((buf + line).strip())
+            buf = ""
+    if buf:
+        logical_runtime.append(buf.strip())
+    last_logical_user_idx = [i for i, line in enumerate(logical_runtime) if line.upper().startswith("USER ")][-1]
+    assert not any(
+        line.upper().startswith("RUN ") and "lightbox-bake" in line for line in logical_runtime[:last_logical_user_idx]
+    ), "a RUN step invokes lightbox-bake before USER lightbox"
     assert any(
         line.upper().startswith("ENTRYPOINT ") and "/entrypoint.sh" in line for line in runtime[last_user_idx + 1 :]
     ), "ENTRYPOINT /entrypoint.sh must appear after USER lightbox"
@@ -356,7 +368,8 @@ def _lens_env_vars(compose_text: str) -> set[str]:
             if stripped == "environment:":
                 env_indent = indent
             continue
-        found.update(re.findall(r"\$\{([A-Z0-9_]+)", stripped))
+        for braced, bare in re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)|\$([A-Za-z_][A-Za-z0-9_]*)", stripped):
+            found.add(braced or bare)
     return found
 
 
@@ -415,9 +428,27 @@ def test_compose_ports_parses_indentless_sequences() -> None:
 
 
 def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None:
+    import os
+    import subprocess
+
     lines = _compose_lines()
     key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
-    assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in key
+    expr = key.split(":", 1)[1].strip().strip('"')
+    assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in expr
+    base_env = {k: v for k, v in os.environ.items() if k not in ("ARGUS_LENS_BACKEND", "ARGUS_BACKEND")}
+
+    def _eval(extra: dict[str, str]) -> str:
+        return subprocess.check_output(
+            ["bash", "-c", f'printf "%s" "{expr}"'],
+            env={**base_env, **extra},
+            text=True,
+        )
+
+    default_key = _eval({})
+    ram_key = _eval({"ARGUS_LENS_BACKEND": "ram"})
+    hybrid_key = _eval({"ARGUS_LENS_BACKEND": "hybrid"})
+    assert default_key != ram_key
+    assert default_key != hybrid_key
 
 
 def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:
@@ -432,7 +463,7 @@ def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_le
     for name in caption_settings:
         assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"
     # Settings that shape the caption. Keys, tokens, peer URLs and model directories do not.
-    for name in ("OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL", "ARGUS_OLLAMA_URL"):
+    for name in ("OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL"):
         assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"
     for old in (
         "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE",
@@ -462,7 +493,7 @@ def test_import_rule_allows_from_cortex_store_and_lens_client_but_rejects_cli_an
         "from argus_lens import server\n",
     ):
         ok.write_text(bad_code, encoding="utf-8")
-        with pytest.raises(AssertionError):
+        with pytest.raises(AssertionError, match="ok\\.py:"):
             test_bake_imports_no_lens_server_internals_and_only_cortex_blobs()
 
 
