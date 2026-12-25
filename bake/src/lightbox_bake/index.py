@@ -392,13 +392,11 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
     blobs_root = blobs.resolve()
     out_root = out_dir.resolve()
     skipped: list[str] = []
-    updated = 0
-    photos: list[dict] = []
+    thumbs_by_id: dict[str, list[dict]] = {}
     for photo in index["photos"]:
         photo_id, sha256 = str(photo["id"]), str(photo.get("sha256") or "")
         if not _PHOTO_ID.fullmatch(photo_id):
             skipped.append(f"{photo_id}: invalid photo id")
-            photos.append(photo)
             continue
         raw = None
         if _SHA256.fullmatch(sha256):
@@ -411,7 +409,6 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
                 raw = None
         if raw is None or hashlib.sha256(raw).hexdigest() != sha256:
             skipped.append(f"{photo_id}: no source image matching sha256 {sha256[:16]}")
-            photos.append(photo)
             continue
         thumb_path = photo.get("thumb")
         try:
@@ -424,22 +421,32 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
             img, _ = decode(raw)
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
             skipped.append(f"{photo_id}: cannot read its thumbnail or source image ({exc})")
-            photos.append(photo)
             continue
-        thumbs = thumb_set(img, out_dir, photo_id, thumb_width)
-        rebuilt: dict = {}
-        for key, value in photo.items():
-            if key != "thumbs":
-                rebuilt[key] = value
-            if key == "thumb":
-                rebuilt["thumbs"] = thumbs
-        photos.append(rebuilt)
-        updated += 1
-    index["photos"] = photos
-    if _version_key(str(index.get("version", ""))) < _version_key(INDEX_VERSION):
-        index["version"] = INDEX_VERSION
-    _atomic_json(path, index)
-    _prune(out_dir, photos)
+        thumbs_by_id[photo_id] = thumb_set(img, out_dir, photo_id, thumb_width)
+    # Re-read under _index_lock and merge only thumbs/version so concurrent caption choices or added photos survive.
+    with _index_lock(out_dir):
+        fresh = json.loads(path.read_text(encoding="utf-8"))
+        photos: list[dict] = []
+        updated = 0
+        for photo in fresh["photos"]:
+            photo_id = str(photo.get("id", ""))
+            thumbs = thumbs_by_id.get(photo_id)
+            if thumbs is None:
+                photos.append(photo)
+                continue
+            rebuilt: dict = {}
+            for key, value in photo.items():
+                if key != "thumbs":
+                    rebuilt[key] = value
+                if key == "thumb":
+                    rebuilt["thumbs"] = thumbs
+            photos.append(rebuilt)
+            updated += 1
+        fresh["photos"] = photos
+        if _version_key(str(fresh.get("version", ""))) < _version_key(INDEX_VERSION):
+            fresh["version"] = INDEX_VERSION
+        _atomic_json(path, fresh)
+        _prune(out_dir, photos)
     return updated, skipped
 
 

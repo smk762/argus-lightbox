@@ -770,3 +770,78 @@ def test_regenerate_thumbs_refuses_traversal_in_sha256_and_thumb_path(tmp_path) 
     updated, skipped = regenerate_thumbs(out, blobs)
     assert updated == 0
     assert len(skipped) == 3
+
+
+def test_regenerate_thumbs_preserves_concurrent_caption_choice_and_added_photo(tmp_path, monkeypatch) -> None:
+    import lightbox_bake.index as index_mod
+
+    blobs = tmp_path / "blobs"
+    blobs.mkdir()
+    out = tmp_path / "out"
+    (out / "images").mkdir(parents=True)
+    (out / "thumbs").mkdir(parents=True)
+    (out / "xmp").mkdir(parents=True)
+
+    buf1 = io.BytesIO()
+    Image.new("RGB", (64, 48), "#114477").save(buf1, "JPEG")
+    raw1 = buf1.getvalue()
+    sha1 = hashlib.sha256(raw1).hexdigest()
+    id1 = sha1[:16]
+    (blobs / sha1).write_bytes(raw1)
+    Image.new("RGB", (480, 360), "#114477").save(out / "thumbs" / f"{id1}.webp", "WEBP")
+    Image.new("RGB", (480, 360), "#114477").save(out / "images" / f"{id1}.webp", "WEBP")
+
+    buf2 = io.BytesIO()
+    Image.new("RGB", (64, 48), "#882233").save(buf2, "JPEG")
+    raw2 = buf2.getvalue()
+    sha2 = hashlib.sha256(raw2).hexdigest()
+    id2 = sha2[:16]
+    added_img = out / "images" / f"{id2}.webp"
+    added_img.write_bytes(b"new-photo")
+
+    index = {
+        "version": "1.1",
+        "generated_at": "2026-01-01T00:00:00+00:00",
+        "source": "folder",
+        "lens_version": "0.19.1",
+        "categories": CATEGORIES,
+        "photos": [
+            {
+                "id": id1,
+                "sha256": sha1,
+                "image": f"images/{id1}.webp",
+                "thumb": f"thumbs/{id1}.webp",
+                "caption": {"final_caption": "old caption", "selected_category": "identity"},
+            }
+        ],
+    }
+    (out / "index.json").write_text(json.dumps(index), encoding="utf-8")
+
+    real_thumb_set = index_mod.thumb_set
+
+    def concurrent_update(img, out_dir, photo_id, thumb_width):
+        # Simulate a concurrent caption choice and newly added photo landing while thumbs are resizing.
+        cur = json.loads((out_dir / "index.json").read_text(encoding="utf-8"))
+        cur["photos"][0]["caption"]["final_caption"] = "concurrent choice"
+        cur["photos"].append(
+            {
+                "id": id2,
+                "sha256": sha2,
+                "image": f"images/{id2}.webp",
+                "thumb": f"thumbs/{id2}.webp",
+                "caption": {"final_caption": "added"},
+            }
+        )
+        (out_dir / "index.json").write_text(json.dumps(cur), encoding="utf-8")
+        return real_thumb_set(img, out_dir, photo_id, thumb_width)
+
+    monkeypatch.setattr(index_mod, "thumb_set", concurrent_update)
+    updated, skipped = regenerate_thumbs(out, blobs)
+    assert updated == 1 and skipped == []
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    by_id = {p["id"]: p for p in after["photos"]}
+    assert by_id[id1]["caption"]["final_caption"] == "concurrent choice"
+    assert by_id[id1].get("thumbs")
+    assert id2 in by_id
+    assert added_img.is_file()

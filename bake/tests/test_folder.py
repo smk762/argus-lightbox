@@ -986,3 +986,167 @@ def test_lens_requests_refuse_cross_host_or_port_redirects(tmp_path) -> None:
         lens_server.server_close()
         target_server.shutdown()
         target_server.server_close()
+
+
+def test_redirect_handler_refuses_malformed_port_and_https_downgrade() -> None:
+    import urllib.error
+
+    import pytest
+
+    handler = folder_mod._SameHostRedirectHandler()
+    for src, dst in (
+        ("http://127.0.0.1:8080/caption", "http://127.0.0.1:99999/caption"),
+        ("http://127.0.0.1:8080/caption", "http://127.0.0.1:abc/caption"),
+        ("http://127.0.0.1/caption", "http://127.0.0.1:0/caption"),
+        ("https://127.0.0.1/caption", "http://127.0.0.1:443/caption"),
+        ("https://127.0.0.1:80/caption", "http://127.0.0.1/caption"),
+    ):
+        req = Request(src, method="POST")
+        with pytest.raises(urllib.error.URLError):
+            handler.redirect_request(req, None, 302, "Found", {}, dst)
+
+
+def test_stream_folder_keeps_published_gallery_when_recaption_aborts(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    raw = _jpeg("#224466")
+    (photos / "a.jpg").write_bytes(raw)
+    out = tmp_path / "data"
+    cache = tmp_path / "cache"
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert len(before["photos"]) == 1
+
+    def _down(_url: str) -> None:
+        raise SystemExit("lens unreachable")
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", _down)
+    with pytest.raises(SystemExit):
+        folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache, recaption=True)
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [p["id"] for p in after["photos"]] == [p["id"] for p in before["photos"]]
+    assert after["queue"] == 0
+
+
+def test_stream_folder_abort_waiting_for_lens_resets_queue(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg("#335577"))
+    out = tmp_path / "data"
+
+    def _down(_url: str) -> None:
+        raise SystemExit("lens unreachable")
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", _down)
+    with pytest.raises(SystemExit):
+        folder_mod.stream_folder(photos, "http://127.0.0.1:9", out)
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert after["queue"] == 0
+    status = json.loads((out / "status.json").read_text(encoding="utf-8"))
+    assert status["queue"] == 0
+
+
+def test_stream_folder_keeps_prior_photo_on_transient_hash_oserror(tmp_path, monkeypatch) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    img = photos / "a.jpg"
+    img.write_bytes(_jpeg("#446688"))
+    out = tmp_path / "data"
+    cache = tmp_path / "cache"
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    photo = before["photos"][0]
+    assert (out / photo["image"]).is_file()
+
+    def _fail_hash(_path: Path) -> str:
+        raise OSError("NAS timeout")
+
+    monkeypatch.setattr(folder_mod, "file_sha256", _fail_hash)
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [p["id"] for p in after["photos"]] == [photo["id"]]
+    assert (out / photo["image"]).is_file()
+
+
+def test_stream_folder_rebuilds_record_from_fresh_cache_and_path(tmp_path, monkeypatch) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    raw = _jpeg("#557799")
+    old_path = photos / "old_name.jpg"
+    old_path.write_bytes(raw)
+    out = tmp_path / "data"
+    cache = tmp_path / "cache"
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+
+    import hashlib
+
+    sha = hashlib.sha256(raw).hexdigest()
+    assert (
+        remember_caption_choice(cache, sha, final_caption="fresh cached caption", selected_category="setting") is True
+    )
+    old_path.rename(photos / "new_name.jpg")
+
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    photo = after["photos"][0]
+    assert photo["caption"]["final_caption"] == "fresh cached caption"
+    assert photo["provenance"]["title"] == "new name"
+
+
+def test_serve_rejects_dns_rebinding_host_header(tmp_path) -> None:
+    html = tmp_path / "html"
+    data = tmp_path / "data"
+    html.mkdir()
+    data.mkdir()
+    (html / "index.html").write_text("gallery", encoding="utf-8")
+    write_gallery(data, [], source="folder", queue=0)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(html, data))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    _wait_for(f"http://127.0.0.1:{port}/health")
+    try:
+        for req in (
+            Request(f"http://127.0.0.1:{port}/data/index.json", headers={"Host": "attacker.example"}),
+            Request(
+                f"http://127.0.0.1:{port}/api/caption-choice",
+                data=b'{"ids":[],"category":"identity"}',
+                method="POST",
+                headers={
+                    "Host": "attacker.example",
+                    "Origin": "http://attacker.example",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                },
+            ),
+        ):
+            try:
+                urlopen(req)
+            except HTTPError as exc:
+                assert exc.code == 421
+            else:
+                raise AssertionError(f"expected 421 for {req.full_url}")
+    finally:
+        server.shutdown()
+        server.server_close()
