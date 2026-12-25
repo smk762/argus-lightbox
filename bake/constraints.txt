@@ -1,0 +1,6 @@
+# The versions the committed fixture (web/public/data) was baked with. `make install` and CI install exactly these, so
+# a release on PyPI can't turn the fixture check red. pyproject.toml keeps its ranges for everyone else.
+# To move a pin, see "The fixture's pins" in CLAUDE.md. .github/workflows/newest-lens.yml reports newer releases.
+argus-lens==0.20.0
+argus-cortex==0.23.0
+pillow==13.0.0

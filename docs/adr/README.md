@@ -30,5 +30,6 @@ The records below were backfilled from CLAUDE.md, the CHANGELOG, the first commi
 | [0015](0015-send-lens-its-service-token-through-cortex-peers.md) | Send lens its service token through `argus_cortex.peers`, the one cortex import besides the blob store | superseded by [0017](0017-pass-lens-its-new-setting-names-and-require-0-20.md) | 2026-12-09 |
 | [0016](0016-link-lens-docs-instead-of-importing-them.md) | Link lens's docs at the baked version and in the handbook; don't import them | proposed | 2026-12-22 |
 | [0017](0017-pass-lens-its-new-setting-names-and-require-0-20.md) | Pass lens only its `ARGUS_LENS_*` settings, and require lens 0.20 in Compose | proposed | 2026-12-22 |
+| [0018](0018-pin-the-versions-the-fixture-is-baked-with.md) | Pin the versions the fixture is baked with in a constraints file, and check newer releases weekly | proposed | 2026-12-25 |
 
 `0000-template.md` is the template, not a decision.
