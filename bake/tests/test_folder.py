@@ -97,6 +97,18 @@ def test_caption_cache_still_reads_a_file_named_the_0_1_0_way(tmp_path, monkeypa
     assert _read_cache(tmp_path, sha)["final_caption"] == recorded["final_caption"]
 
 
+def test_a_0_1_0_cache_file_goes_to_one_key_only(tmp_path, monkeypatch) -> None:
+    from lightbox_bake.folder import _read_cache
+
+    sha = "cd" * 32
+    (tmp_path / f"{sha}.qwen3-vl_8b.json").write_text(json.dumps(_lens_payload()), encoding="utf-8")
+    monkeypatch.setenv("CAPTION_CACHE_KEY", "qwen3-vl:8b")
+    assert _read_cache(tmp_path, sha) is not None
+    assert _read_cache(tmp_path, sha) is not None  # moved to its current name, not lost
+    monkeypatch.setenv("CAPTION_CACHE_KEY", "qwen3-vl/8b")  # another profile that 0.1.0 named the same
+    assert _read_cache(tmp_path, sha) is None
+
+
 def test_caption_record_keeps_a_checked_rewrite_and_the_cache_round_trips_it(tmp_path, monkeypatch) -> None:
     from lightbox_bake.folder import _read_cache, _write_cache
 
@@ -1083,6 +1095,111 @@ def test_stream_folder_keeps_prior_photo_on_transient_hash_oserror(tmp_path, mon
     after = json.loads((out / "index.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in after["photos"]] == [photo["id"]]
     assert (out / photo["image"]).is_file()
+
+
+def _gallery_with_one_unreadable_photo(tmp_path, monkeypatch, *, added: tuple[str, ...] = ()):
+    """A published gallery of a.jpg and z.jpg with no cache, then *added* arrive while a.jpg cannot be read."""
+    photos, out = tmp_path / "photos", tmp_path / "data"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg("#446688"))
+    (photos / "z.jpg").write_bytes(_jpeg("#886644"))
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out)
+    for i, name in enumerate(added):
+        (photos / name).write_bytes(_jpeg(f"#99{i:02d}11"))
+    real = folder_mod.file_sha256
+
+    def flaky(path: Path) -> str:
+        if path.name == "a.jpg":
+            raise OSError("NAS timeout")
+        return real(path)
+
+    monkeypatch.setattr(folder_mod, "file_sha256", flaky)
+    return photos, out
+
+
+def test_a_run_that_bakes_nothing_leaves_the_gallery_alone_when_a_photo_is_unreadable(tmp_path, monkeypatch) -> None:
+    photos, out = _gallery_with_one_unreadable_photo(tmp_path, monkeypatch)
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert len(before["photos"]) == 2
+
+    def refuse(_url, _path, _data):
+        raise folder_mod.LensError("HTTP 500")
+
+    monkeypatch.setattr(folder_mod, "caption_file", refuse)
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out)
+    assert json.loads((out / "index.json").read_text(encoding="utf-8")) == before
+
+
+def test_the_queue_counts_only_photos_still_to_caption_when_one_is_unreadable(tmp_path, monkeypatch) -> None:
+    photos, out = _gallery_with_one_unreadable_photo(tmp_path, monkeypatch, added=("b.jpg", "c.jpg"))
+    queues: list[int] = []
+    real = folder_mod.write_gallery
+
+    def record(*args, queue, **kwargs) -> None:
+        queues.append(queue)
+        real(*args, queue=queue, **kwargs)
+
+    monkeypatch.setattr(folder_mod, "write_gallery", record)
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out)
+    assert queues == [2, 1, 0]
+    assert len(json.loads((out / "index.json").read_text(encoding="utf-8"))["photos"]) == 4
+
+
+def test_a_cache_with_no_profile_name_is_not_reused_for_another_lens_backend(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("CAPTION_CACHE_KEY", raising=False)
+    photos, cache = tmp_path / "photos", tmp_path / "cache"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg())
+    backend = "wd14"
+    uploads: list[str] = []
+
+    class Lens(BaseHTTPRequestHandler):
+        def _answer(self, payload: dict) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            self._answer({"backend": backend, "version": "0.20.1"})
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            uploads.append(backend)
+            self._answer(_lens_payload())
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Lens)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def bake(lens_url: str = url) -> None:
+        folder_mod.stream_folder(photos, lens_url, tmp_path / "data", cache=cache)
+
+    try:
+        bake()
+        bake()
+        assert uploads == ["wd14"]  # the same backend reuses the caption
+        backend = "florence2"
+        bake("http://127.0.0.1:9")  # lens down: the cached caption still opens the gallery
+        assert uploads == ["wd14"]
+        bake()
+        assert uploads == ["wd14", "florence2"]
+        backend = "wd14"
+        sha = folder_mod.file_sha256(photos / "a.jpg")
+        assert remember_caption_choice(cache, sha, final_caption="mine", selected_category="setting")
+        bake()
+        assert uploads == ["wd14", "florence2"]  # a caption a person chose is kept
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_stream_folder_rebuilds_record_from_fresh_cache_and_path(tmp_path, monkeypatch) -> None:

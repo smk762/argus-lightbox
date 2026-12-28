@@ -6,11 +6,13 @@ import ast
 import dataclasses
 import io
 import json
+import re
 import shutil
 import struct
 import tomllib
 from pathlib import Path
 
+import pytest
 from PIL import Image, ImageCms, IptcImagePlugin
 
 from lightbox_bake.fixture import fixture_records
@@ -103,9 +105,30 @@ def test_the_fixture_stays_obviously_synthetic() -> None:
     assert index["photos"] and all(p["provenance"]["source"] == "synthetic fixture" for p in index["photos"])
 
 
+def _package(name: str) -> str:
+    """*name* as uv.lock spells it (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _pins(constraints: str) -> dict[str, str]:
+    """The ``name==version`` lines, without comments, extras or environment markers. Never empty."""
+    pins = {}
+    for line in constraints.splitlines():
+        if match := re.match(r"\s*([\w.-]+)\s*(?:\[[^]]*\])?\s*==\s*([^\s;#]+)", line):
+            pins[_package(match[1])] = match[2]
+    assert pins, "no name==version pin found"
+    return pins
+
+
+def test_pins_are_read_past_comments_markers_options_and_name_spelling() -> None:
+    text = "# note\n  \n-r other.txt\nFoo_Bar==1.0  # why\nbaz.qux[x] == 2.1 ; python_version > '3.9'\nloose>=3\n"
+    assert _pins(text) == {"foo-bar": "1.0", "baz-qux": "2.1"}
+    with pytest.raises(AssertionError, match="no name==version pin"):
+        _pins("# only a comment\n-r other.txt\n")
+
+
 def test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens() -> None:
-    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
-    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    pins = _pins((REPO / "bake" / "constraints.txt").read_text(encoding="utf-8"))
     assert pins.keys() == {"argus-lens", "argus-cortex", "pillow"}
     for path in ("Makefile", ".github/workflows/ci.yml"):
         installs = [line for line in (REPO / path).read_text(encoding="utf-8").splitlines() if "pip install" in line]
@@ -117,9 +140,10 @@ def test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens(
 def test_bake_lockfile_exists_and_matches_the_fixture_pins() -> None:
     lock_path = REPO / "bake" / "uv.lock"
     assert lock_path.is_file(), "bake/uv.lock is missing"
-    versions = {pkg["name"]: pkg["version"] for pkg in tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]}
-    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
-    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    versions = {
+        _package(pkg["name"]): pkg["version"] for pkg in tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]
+    }
+    pins = _pins((REPO / "bake" / "constraints.txt").read_text(encoding="utf-8"))
     for name, version in pins.items():
         assert versions.get(name) == version, f"uv.lock has {name}=={versions.get(name)}, constraints.txt has {version}"
 
@@ -205,7 +229,7 @@ def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> Non
     assert any("chown lightbox:lightbox /var/lib/lightbox" in line for line in runtime)
 
     compose = (REPO / "compose.yaml").read_text()
-    assert "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown 1000:1000 {} +" in compose
+    assert "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown -h 1000:1000 {} +" in compose
     # Both lens (uid 1000, and no /cache in its image) and lightbox wait for the volumes.
     assert compose.count("lightbox-cache-owner:\n        condition: service_completed_successfully") == 2
     assert "docker compose run --rm --no-deps lightbox-cache-owner" in (REPO / "Makefile").read_text()

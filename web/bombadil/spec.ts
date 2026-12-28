@@ -41,6 +41,9 @@ const facets = extract((state) => {
   const doc = state.document;
   const status = doc.querySelector('#gallery [role="status"]')?.textContent ?? "";
   if (!/ photos$/.test(status)) return null;
+  // Prerendered HTML shows the unfiltered first page until the gallery hydrates and reads the URL (a reload
+  // of a filtered view can be sampled in between).
+  if (!doc.querySelector("#gallery[data-url-read]")) return null;
   const wanted = [...new Set(new URLSearchParams(state.window.location.search).getAll("f"))];
   const checked: string[] = [];
   for (const box of doc.querySelectorAll<HTMLInputElement>("#facet-sidebar details input:checked")) {
