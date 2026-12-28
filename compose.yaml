@@ -164,6 +164,8 @@ services:
       ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
       ARGUS_PLAIN_HTTP_KEY_HOSTS: lens:8100${ARGUS_PLAIN_HTTP_KEY_HOSTS:+,${ARGUS_PLAIN_HTTP_KEY_HOSTS}}
       PHOTOS_DIR: /photos
+      # Domain names the gallery is opened by (a reverse proxy's). Any other name is refused; IP addresses always work.
+      LIGHTBOX_TRUSTED_HOSTS: ${LIGHTBOX_TRUSTED_HOSTS:-}
       PHOTOS_LIMIT: ${PHOTOS_LIMIT:-}
       RECAPTION: ${RECAPTION:-}
       # "hybrid:ram+florence2" unless a backend is named (matching lens-backend.sh's default), so a tags-only

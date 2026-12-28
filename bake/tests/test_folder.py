@@ -16,7 +16,7 @@ from lightbox_bake.cli import main
 from lightbox_bake.fixture import fixture_records
 from lightbox_bake.folder import caption_record, iter_images, remember_caption_choice
 from lightbox_bake.index import write_gallery
-from lightbox_bake.serve import _resolve, make_handler
+from lightbox_bake.serve import _resolve, make_handler, trusted_hosts
 
 
 def _jpeg(color: str = "#448866") -> bytes:
@@ -1147,6 +1147,36 @@ def test_serve_rejects_dns_rebinding_host_header(tmp_path) -> None:
                 assert exc.code == 421
             else:
                 raise AssertionError(f"expected 421 for {req.full_url}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_serve_answers_an_ip_address_and_a_trusted_name(tmp_path) -> None:
+    """Compose binds 0.0.0.0, so a LAN browser's Host is the machine's address and a proxy's is its name."""
+    html = tmp_path / "html"
+    data = tmp_path / "data"
+    html.mkdir()
+    data.mkdir()
+    (html / "index.html").write_text("gallery", encoding="utf-8")
+    write_gallery(data, [], source="folder", queue=0)
+    names = trusted_hosts(" Photos.example.org , ")
+    server = ThreadingHTTPServer(("0.0.0.0", 0), make_handler(html, data, allowed_hosts=names))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    _wait_for(f"http://127.0.0.1:{port}/health")
+
+    def status(host: str) -> int:
+        try:
+            return urlopen(Request(f"http://127.0.0.1:{port}/", headers={"Host": host})).status
+        except HTTPError as exc:
+            return exc.code
+
+    try:
+        for host in ("192.0.2.7:3000", "[2001:db8::7]:3000", "photos.example.org", "localhost:3000"):
+            assert status(host) == 200, host
+        for host in ("attacker.example", "192.0.2.7.attacker.example", "photos.example.org.attacker.example"):
+            assert status(host) == 421, host
     finally:
         server.shutdown()
         server.server_close()
