@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import html
+import ipaddress
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -132,6 +134,21 @@ def _host_name(value: str | None) -> str | None:
 
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+TRUSTED_HOSTS_ENV = "LIGHTBOX_TRUSTED_HOSTS"
+
+
+def trusted_hosts(value: str | None) -> frozenset[str]:
+    """Host names (no port) from a comma-separated setting."""
+    return frozenset(name.strip().lower() for name in (value or "").split(",") if name.strip())
+
+
+def _is_ip(host: str) -> bool:
+    """Whether *host* is an IP address. DNS rebinding needs a name, so an address is always safe to answer."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def make_handler(
@@ -156,7 +173,10 @@ def make_handler(
             self.wfile.write(body)
 
         def _host_allowed(self) -> bool:
-            """Reject unexpected ``Host`` headers to block DNS rebinding."""
+            """Reject unexpected ``Host`` headers to block DNS rebinding.
+
+            An IP address passes, so the gallery opens from the LAN; a name passes only when it is
+            ``localhost``, the bound host or listed in ``LIGHTBOX_TRUSTED_HOSTS``."""
             raw_host = self.headers.get("Host")
             if raw_host is None:
                 # HTTP/1.0 clients (and raw socket tests) may omit Host; browsers always send it.
@@ -164,7 +184,7 @@ def make_handler(
             host = _host_name(raw_host)
             if host is None:
                 return False
-            if host in hosts_allow:
+            if host in hosts_allow or _is_ip(host):
                 return True
             bound = self.server.server_address[0] if getattr(self, "server", None) is not None else None
             return bool(bound and bound not in ("", "0.0.0.0", "::") and host == bound.lower())
@@ -279,7 +299,8 @@ def make_handler(
 
 def serve(html_root: Path, data_root: Path, host: str, port: int, cache_root: Path | None = None) -> None:
     """Serve until the process is killed."""
-    server = ThreadingHTTPServer((host, port), make_handler(html_root, data_root, cache_root))
+    names = trusted_hosts(os.environ.get(TRUSTED_HOSTS_ENV))
+    server = ThreadingHTTPServer((host, port), make_handler(html_root, data_root, cache_root, allowed_hosts=names))
     print(f"gallery at http://{host}:{port}/  (data from {data_root})", flush=True)
     try:
         server.serve_forever()
