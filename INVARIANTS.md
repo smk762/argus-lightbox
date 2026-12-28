@@ -10,6 +10,7 @@ suite-rules catalogue instead.
 |---|---|
 | GPS reaches the published output | `test_bake::test_exif_is_normalised_and_never_includes_gps`; for any tag values, `test_properties::test_read_exif_never_raises_stays_json_safe_and_ignores_gps` |
 | A rendition carries source metadata (EXIF, XMP, ICC, IPTC) | `test_rules::test_renditions_carry_no_source_metadata` |
+| A provenance URL that isn't absolute http(s) is published, or becomes a link | `test_bake::test_provenance_urls_from_the_tape_are_published_only_when_http`; `safeHref` in `lib.test.ts` |
 | The photo folder's path appears in the published index | `test_folder::test_folder_bake_caches_captions_and_hides_the_path` |
 | Folder mode writes into the photo folder | Same test (snapshots the folder before and after); `:ro` mount in `compose.yaml` |
 | Compose publishes the gallery or lens beyond loopback by default (no login on either; `POST /caption` spends keys) | `test_rules::test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwise` |
@@ -24,6 +25,7 @@ suite-rules catalogue instead.
 | In a folder gallery: a caption choice accepted while photos are queued, a photo id listed twice, an XMP sidecar that differs from its photo's `final_caption`, or a pruned rendition of a listed photo | `test_index_model::test_no_order_of_upserts_finishes_and_choices_breaks_the_folder_index` (one writer at a time; two processes writing at once are not covered) |
 | A caption with a character UTF-8 cannot carry (half an emoji) stops the index or the caption cache being written | `test_properties::test_a_cached_caption_reads_back_as_it_was_written`, and the pinned example of the caption-choice test |
 | The committed fixture (`web/public/data/`) differs from what the bake writes | `lightbox-bake fixture --check` (CI `bake` job, `make check`); ignores `generated_at` and lens's random `training` variants |
+| CI or `make install` bakes the fixture with unpinned versions, or the argus-lens pin in `bake/constraints.txt` differs from the image tag in `compose.yaml` | `test_rules::test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens` |
 | The fixture looks like real data | `test_rules::test_the_fixture_stays_obviously_synthetic` (`provenance.source = "synthetic fixture"`); the "Sample data" badge is in `Lightbox.tsx` |
 | The bake imports lens's server or CLI internals, or anything from cortex but the blob store and `peers` (lens's service token, ADR-0015) | `test_rules::test_bake_imports_no_lens_server_internals_and_only_cortex_blobs` |
 | A file in `web/vendor/dh/` is edited here | CI `dh-shared`; `shared.test.ts` for the strip |

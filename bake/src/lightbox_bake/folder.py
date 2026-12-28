@@ -59,11 +59,38 @@ class LensError(Exception):
     """Lens responded, but not with a caption for this image."""
 
 
-def _http_only_opener() -> urllib.request.OpenerDirector:
-    """An opener with only the http(s) handlers.
+class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Allow redirects only within the same http(s) host and port (or http:80 -> https:443 on the same host)."""
 
-    The default opener also opens ``file://``, ``ftp://`` and ``data:`` URLs, and follows a redirect to
-    ``ftp://``. ``_lens_endpoint`` checks the URL we start from; this covers wherever lens redirects us.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        orig = urlparse(req.full_url)
+        dest = urlparse(newurl)
+        if dest.scheme not in ("http", "https"):
+            raise urllib.error.URLError(f"refused redirect to non-http URL: {newurl}")
+        try:
+            orig_port = orig.port
+            dest_port = dest.port
+        except ValueError as exc:
+            raise urllib.error.URLError(f"refused redirect with invalid port: {newurl}") from exc
+        if orig_port is None:
+            orig_port = 443 if orig.scheme == "https" else 80
+        if dest_port is None:
+            dest_port = 443 if dest.scheme == "https" else 80
+        same_host = (dest.hostname or "").lower() == (orig.hostname or "").lower()
+        same_scheme_and_port = (orig.scheme == dest.scheme and dest_port == orig_port) or (
+            orig.scheme == "http" and dest.scheme == "https" and orig_port == 80 and dest_port == 443
+        )
+        if not same_host or not same_scheme_and_port:
+            raise urllib.error.URLError(f"refused redirect to another host or port: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """An opener with only the http(s) handlers and same-host redirect checking.
+
+    The default opener also opens ``file://``, ``ftp://`` and ``data:`` URLs, and follows redirects to any
+    scheme or host. ``_lens_endpoint`` checks the URL we start from; ``_SameHostRedirectHandler`` keeps
+    redirects on the same host and port (preventing SSRF to link-local/metadata or other internal services).
     """
     opener = urllib.request.OpenerDirector()
     for handler in (
@@ -71,7 +98,7 @@ def _http_only_opener() -> urllib.request.OpenerDirector:
         urllib.request.HTTPHandler(),
         urllib.request.HTTPSHandler(),
         urllib.request.HTTPDefaultErrorHandler(),
-        urllib.request.HTTPRedirectHandler(),
+        _SameHostRedirectHandler(),
         urllib.request.HTTPErrorProcessor(),
         urllib.request.UnknownHandler(),  # without it, an unhandled scheme returns None rather than raising
     ):
@@ -83,16 +110,24 @@ _OPENER = _http_only_opener()
 
 
 def iter_images(root: Path, *, recursive: bool = True) -> list[Path]:
-    """Image files under *root*, skipping dotfiles and dot-directories."""
+    """Image files under *root*, skipping dotfiles, dot-directories, and symlinks leaving *root*."""
     if not root.is_dir():
         raise SystemExit(f"photo folder is not a directory: {root}")
+    root_resolved = root.resolve()
     paths = root.rglob("*") if recursive else root.iterdir()
     found: list[Path] = []
     for path in paths:
         if not path.is_file():
             continue
+        try:
+            resolved = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if not resolved.is_relative_to(root_resolved):
+            continue
         rel = path.relative_to(root)
-        if any(part.startswith(".") for part in rel.parts):
+        resolved_rel = resolved.relative_to(root_resolved)
+        if any(part.startswith(".") for part in rel.parts) or any(part.startswith(".") for part in resolved_rel.parts):
             continue
         if path.suffix.lower() not in IMAGE_SUFFIXES:
             continue
@@ -282,10 +317,13 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
 
 
 def _lens_endpoint(lens_url: str, path: str) -> str:
-    """``lens_url`` + ``path``, refusing anything but http(s): urllib would otherwise open file:// and ftp:// too."""
-    if urlparse(lens_url).scheme not in ("http", "https"):
+    """``lens_url`` + ``path``, refusing non-http(s) URLs, missing hosts, or query/fragment components."""
+    parsed = urlparse(lens_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise LensError(f"the lens URL must start with http:// or https://, not {lens_url!r}")
-    return lens_url.rstrip("/") + path
+    if parsed.query or parsed.fragment or "?" in lens_url or "#" in lens_url:
+        raise LensError(f"the lens URL must not include a query or fragment: {lens_url!r}")
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}{path}"
 
 
 def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> str | None:
@@ -308,7 +346,7 @@ def wait_until_ready(lens_url: str, *, timeout_s: float = _READY_TIMEOUT_S) -> s
                     body = _health_body(response)
                     if body.get("api_token_required") is True and not lens_auth_headers(lens_url):
                         raise SystemExit(
-                            f"lens at {lens_url} needs its service token: set ARGUS_LENS_API_TOKEN for lens and for "
+                            f"lens at {lens_url} needs its service token: set ARGUS_LENS_API_TOKEN (or LENS_API_TOKEN) for lens and for "
                             "the bake (over plain http, list the lens host:port in ARGUS_PLAIN_HTTP_KEY_HOSTS)"
                         )
                     return lens_version_record({"lens_version": body.get("version")})
@@ -388,7 +426,7 @@ def caption_file(lens_url: str, path: Path, data: bytes) -> dict[str, Any]:
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         if exc.code in (401, 503):
-            detail += " (lens may want its service token: set ARGUS_LENS_API_TOKEN for lens and for the bake)"
+            detail += " (lens may want its service token: set ARGUS_LENS_API_TOKEN (or LENS_API_TOKEN) for lens and for the bake)"
         raise LensError(f"HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise LensError(f"could not reach lens: {exc.reason}") from exc
@@ -456,13 +494,16 @@ def stream_folder(
     cached: list[tuple[Path, str, dict[str, Any]]] = []
     kept_sha: set[str] = set()
     unhashed = False  # a file that could not be read now; its cached caption must survive the prune
-    prior = {} if recaption else {str(photo["id"]): photo for photo in read_photos(out)}
+    existing = read_photos(out)
+    prior = {} if recaption else {str(photo["id"]): photo for photo in existing}
 
     def publish() -> None:
         write_gallery(out, photos, source="folder", queue=total - len(photos) - len(stats.skipped))
 
-    # Open the gallery before hashing so a large folder is not a blank port.
-    publish()
+    # Open the gallery before hashing when none is published yet, so a large folder is not a blank port.
+    # Never wipe an already published gallery with photos=[] before we have rebuilt it.
+    if not existing:
+        publish()
     for path in images:
         rel = path.relative_to(root).as_posix()
         try:
@@ -487,18 +528,23 @@ def stream_folder(
         cached.append((path, sha256, hit))
 
     for path, sha256, hit in cached:
-        kept = prior.get(sha256[:16])
-        if kept is not None and renditions_present(out, kept):
-            photos.append(kept)
-            stats.baked += 1
-            stats.drifted += bool((kept.get("explain") or {}).get("drift"))
-            continue
         _add_photo(_record(path, sha256, hit), out, photos, stats)
-    publish()
+    if unhashed and prior:
+        for photo_id, kept in prior.items():
+            if photo_id not in seen and renditions_present(out, kept):
+                seen.add(photo_id)
+                photos.append(kept)
+    if photos or not existing:
+        publish()
 
     if pending:
         print(f"captioning {len(pending)} image(s) via {lens_url} ({stats.baked} cached)", flush=True)
-        lens_version = wait_until_ready(lens_url)
+        try:
+            lens_version = wait_until_ready(lens_url)
+        except BaseException:
+            if (out / "index.json").is_file():
+                finish_gallery(out, source="folder")
+            raise
         for path, sha256 in pending:
             rel = path.relative_to(root).as_posix()
             print(f"captioning {rel}", flush=True)
@@ -507,7 +553,8 @@ def stream_folder(
             except (OSError, LensError, ValueError, json.JSONDecodeError) as exc:
                 stats.skipped.append(f"{rel}: {exc}")
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
-                publish()
+                if photos or not existing:
+                    publish()
                 continue
             if lens_version:
                 caption["lens_version"] = lens_version
@@ -520,6 +567,10 @@ def stream_folder(
     elif stats.baked:
         print(f"{stats.baked} cached caption(s); lens was not called", flush=True)
 
+    if stats.baked == 0 and existing:
+        # Nothing baked (every caption failed): leave the published gallery and its renditions in place.
+        stats.skipped.append(f"{out}: nothing baked; the existing gallery was left in place")
+        return stats
     finish_gallery(out, source="folder")
     # A capped walk, or one that could not read every file, must not throw away captions for files it never hashed.
     if limit is None and not unhashed:

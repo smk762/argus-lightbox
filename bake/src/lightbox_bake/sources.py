@@ -54,15 +54,30 @@ _PROVENANCE_KEYS = ("license", "license_url", "source", "source_url", "author", 
 _PROVENANCE_ALIASES = {"licence": "license", "licence_url": "license_url", "attribution": "author"}
 
 
+def _is_http_url(value: object) -> bool:
+    """Whether *value* is an absolute http(s) URL, the only kind the gallery may link to."""
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = urlparse(value)
+        return parsed.scheme in ("http", "https") and bool(parsed.hostname)
+    except ValueError:  # e.g. an unclosed IPv6 bracket
+        return False
+
+
 def _provenance(asset_meta: dict[str, Any] | None, uri: str) -> dict[str, Any]:
     meta = dict(asset_meta or {})
     for alias, key in _PROVENANCE_ALIASES.items():
         if meta.get(alias) and not meta.get(key):
             meta[key] = meta[alias]
-    if not meta.get("source_url") and urlparse(uri).scheme in ("http", "https"):
-        meta["source_url"] = uri  # e.g. the Wikimedia Commons file page quarry fetched it from
     # Commons attribution strings arrive HTML-escaped ("EN NOIR &amp; BLANC"); React escapes again.
-    return {k: html.unescape(v) if isinstance(v, str) else v for k in _PROVENANCE_KEYS if (v := meta.get(k))}
+    shown = {k: html.unescape(v) if isinstance(v, str) else v for k in _PROVENANCE_KEYS if (v := meta.get(k))}
+    # Scraped third-party metadata: a URL that isn't http(s), say javascript:, never reaches index.json. Checked
+    # after unescaping, which can turn "javascript&#58;" into a scheme.
+    shown = {k: v for k, v in shown.items() if not k.endswith("_url") or _is_http_url(v)}
+    if "source_url" not in shown and _is_http_url(uri):
+        shown["source_url"] = uri  # e.g. the Wikimedia Commons file page quarry fetched it from
+    return shown
 
 
 _BACKENDS_KEYS = ("tag", "tag_model", "prose", "prose_model", "prompt_preset")

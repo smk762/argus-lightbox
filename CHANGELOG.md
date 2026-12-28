@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+### Changed
+
+- **The gallery server checks the name it is opened by**, against DNS rebinding. `localhost` and any IP address work. **If you open the gallery by a domain name, such as a reverse proxy's, list it in `LIGHTBOX_TRUSTED_HOSTS`**, or every page answers 421. It no longer reads `X-Forwarded-Host`.
+- `python -m lightbox_bake.serve` listens on `127.0.0.1` unless `--host` says otherwise. It listened on every interface. The Docker image is unchanged.
+- The shared bar links to vramstoker, which was Iris (dh-shared 1.2.14).
+
+- `compose.yaml` pins argus-lens **0.20.1** (was 0.20.0), and the fixture is baked with it.
+- The bake's messages about a missing lens service token name `LENS_API_TOKEN` as well as `ARGUS_LENS_API_TOKEN`, since either one works.
+- `make install` and CI install the argus-lens, argus-cortex and Pillow versions in `bake/constraints.txt`, the ones the committed fixture was baked with, so a new release no longer fails the fixture check on every open PR. A weekly workflow reports newer releases (#123).
+
+### Fixed
+
+- **A failed folder bake keeps the published gallery.** A start whose captions all failed, or with lens down, replaced it with an empty one. A photo that can't be read for a moment keeps its entry.
+- A caption chosen in the gallery is kept when its photo is renamed.
+- A file that vanishes while the gallery is being served answers 404. It dropped the connection.
+- A `--lens-url` with no host, or with a query or fragment, is refused at the start.
+- `lightbox-bake thumbs` keeps changes another bake wrote to `index.json` while it ran, and skips an entry with no thumbnail.
+
+### Security
+
+- The folder bake skips a link that leads out of the photo folder or to a hidden file.
+- The bake follows a redirect from lens only on the same host and port, or from http to https on that host.
+- `lightbox-bake thumbs` checks each photo's id and hash from `index.json` before it uses them as paths.
+- cross-spawn 7.1.2 and minimatch 11.0.13 (build tooling only).
+- The bake drops a photo's `source_url`, `author_url` or `license_url` when it isn't an absolute http(s) URL, so a `javascript:` or `data:` link in scraped metadata never reaches `index.json`. The gallery already refused to link to one.
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed
@@ -154,7 +182,8 @@ The first release: the standalone demo for argus-lens.
 - **Docs:** README, `docs/cli.md` (every subcommand and flag, and running without Docker), and the Argus suite map in `CLAUDE.md`.
 - **CI** on `dev` and `main`: ruff, pytest, eslint, tsc, vitest, the build, and the suite check.
 
-[Unreleased]: https://github.com/smk762/argus-lightbox/compare/v0.4.0...dev
+[Unreleased]: https://github.com/smk762/argus-lightbox/compare/v0.5.0...dev
+[0.5.0]: https://github.com/smk762/argus-lightbox/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smk762/argus-lightbox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smk762/argus-lightbox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/smk762/argus-lightbox/compare/v0.1.0...v0.2.0

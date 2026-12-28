@@ -74,8 +74,15 @@ function smallestPx(value: string, props: Map<string, string[]>, seen: string[] 
     found.push(Number(n) * (unit === "px" ? 1 : 16));
     return " ";
   });
-  // What is left must be calc()/min()/max() syntax and unitless factors, or the value is something we can't size.
-  if (bad || v.replace(/\b(?:calc|min|max)\b|[()+\-*/,\s]|\d*\.?\d+/g, "") !== "" || found.length === 0) return null;
+  let depth = 0;
+  for (const ch of v) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    if (depth < 0) return null;
+  }
+  // Only pure addition or min()/max() over known lengths stays bounded below by Math.min(...found).
+  // Subtraction, multiplication, division, or unitless factors can shrink a length below 12 px.
+  if (bad || depth !== 0 || v.replace(/\b(?:calc|min|max)\b|[()+,\s]/g, "") !== "" || found.length === 0) return null;
   return Math.min(...found);
 }
 
@@ -87,7 +94,7 @@ function cssFontSizes(text: string, props: Map<string, string[]>): { where: stri
   const shorthand = /\bfont\s*:\s*([^;}]+)/g;
   const size = /(?<![\w.-])(?:\d*\.?\d+[a-z%]+|(?:var|calc|clamp|min|max)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))/;
   for (const m of text.matchAll(shorthand)) {
-    const token = size.exec(m[1].split("/")[0] ?? "")?.[0];
+    const token = size.exec(m[1])?.[0];
     if (token) sizes.push({ where: m[0].trim(), px: smallestPx(token, props) });
   }
   return sizes;
@@ -159,6 +166,13 @@ describe("token classes only", () => {
         new Map([["--tiny", ["10px"]]]),
       ),
     ).toHaveLength(7);
+    expect(
+      tooSmall(
+        "a { font-size: calc(1rem * 0.5) } b { font-size: calc(24px / 3) } " +
+          "c { font-size: calc(var(--dh-text-sm) * 0.7) } d { font-size: calc(24px - 16px) } " +
+          "e { font: 700 calc(24px / 3)/1.2 sans-serif }",
+      ),
+    ).toHaveLength(5);
     expect(
       tooSmall(
         "a { font-size: 12px; font: 700 0.875rem/1.2 sans-serif; font-weight: 600 } b { font-size: inherit } " +

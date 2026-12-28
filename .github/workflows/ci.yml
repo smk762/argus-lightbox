@@ -24,11 +24,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
-      - run: uv venv --python ${{ matrix.python-version }} && uv pip install -e ".[dev,tape]"
+      - run: uv lock --check
+      - run: uv venv --python ${{ matrix.python-version }} && uv pip install -c constraints.txt -e ".[dev,tape]"
       - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
       - run: .venv/bin/pytest -q
-      # The committed fixture (web/public/data) must be what the current bake writes. A lens or Pillow
-      # release can trip this too: run `make fixture` and commit the result.
+      # The committed fixture (web/public/data) must be what the current bake writes, with the
+      # versions in bake/constraints.txt. newest-lens.yml checks newer releases.
       - run: .venv/bin/lightbox-bake fixture --out ../web/public/data --check
 
   web:
@@ -50,11 +51,13 @@ jobs:
       - run: npm run build
 
   # Property-based UI testing (Bombadil) through argus-ci's reusable workflow: a browser is driven around
-  # the hosted demo's build at random for 3 minutes, checking web/bombadil/spec.ts in every state.
+  # the hosted demo's build at random for 1 minute, checking web/bombadil/spec.ts in every state.
   # continue-on-error stays until about two weeks of runs without a spurious failure (#84).
+  # The long run is bombadil-nightly.yml: 45 minutes, every night.
   bombadil:
     uses: smk762/argus-ci/.github/workflows/bombadil.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
     with:
+      time-limit: 1m
       working-directory: web
       build-command: >-
         LIGHTBOX_PRERENDER=1 NEXT_PUBLIC_DATA_URL=/data-tape NEXT_PUBLIC_DEMO_BANNER=1

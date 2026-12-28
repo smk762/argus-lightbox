@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import html
+import ipaddress
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -103,9 +105,15 @@ _PAGE = """<!DOCTYPE html>
 def _status_page(data_root: Path) -> bytes:
     """A page shown until the bake has written ``index.json``."""
     error = data_root / "error.txt"
-    if error.is_file():
+    error_text: str | None = None
+    try:
+        if error.is_file():
+            error_text = error.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        error_text = None
+    if error_text is not None:
         # The error text can quote filenames and lens responses; it is shown as text, never markup.
-        message = html.escape(error.read_text(encoding="utf-8", errors="replace").strip() or "Captioning failed.")
+        message = html.escape(error_text or "Captioning failed.")
         refresh = ""
     else:
         message = "Captioning photos. This page refreshes on its own, and the gallery opens here when that finishes."
@@ -113,8 +121,46 @@ def _status_page(data_root: Path) -> bytes:
     return _PAGE.format(refresh=refresh, message=message).encode()
 
 
-def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = None) -> type[BaseHTTPRequestHandler]:
+def _host_name(value: str | None) -> str | None:
+    """Lowercase hostname from a ``Host`` header value, or ``None`` if malformed."""
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(f"//{value.strip()}")
+        _ = parsed.port
+    except ValueError:
+        return None
+    return (parsed.hostname or "").lower() or None
+
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+TRUSTED_HOSTS_ENV = "LIGHTBOX_TRUSTED_HOSTS"
+
+
+def trusted_hosts(value: str | None) -> frozenset[str]:
+    """Host names (no port) from a comma-separated setting."""
+    return frozenset(name.strip().lower() for name in (value or "").split(",") if name.strip())
+
+
+def _is_ip(host: str) -> bool:
+    """Whether *host* is an IP address. DNS rebinding needs a name, so an address is always safe to answer."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def make_handler(
+    html_root: Path,
+    data_root: Path,
+    cache_root: Path | None = None,
+    *,
+    allowed_hosts: frozenset[str] | None = None,
+) -> type[BaseHTTPRequestHandler]:
     """Build a request handler closed over the two roots."""
+    extra_hosts = frozenset(h.lower() for h in (allowed_hosts or frozenset()))
+    hosts_allow = _LOOPBACK_HOSTS | extra_hosts
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, mime: str, body: bytes, *, cache: str | None = None) -> None:
@@ -126,7 +172,27 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
             self.end_headers()
             self.wfile.write(body)
 
+        def _host_allowed(self) -> bool:
+            """Reject unexpected ``Host`` headers to block DNS rebinding.
+
+            An IP address passes, so the gallery opens from the LAN; a name passes only when it is
+            ``localhost``, the bound host or listed in ``LIGHTBOX_TRUSTED_HOSTS``."""
+            raw_host = self.headers.get("Host")
+            if raw_host is None:
+                # HTTP/1.0 clients (and raw socket tests) may omit Host; browsers always send it.
+                return self.request_version == "HTTP/1.0"
+            host = _host_name(raw_host)
+            if host is None:
+                return False
+            if host in hosts_allow or _is_ip(host):
+                return True
+            bound = self.server.server_address[0] if getattr(self, "server", None) is not None else None
+            return bool(bound and bound not in ("", "0.0.0.0", "::") and host == bound.lower())
+
         def do_GET(self) -> None:
+            if not self._host_allowed():
+                self._send(421, "text/plain; charset=utf-8", b"misdirected request\n")
+                return
             url_path = _url_path(self.path)
             if url_path is None:
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
@@ -151,9 +217,17 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
             mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
             # index.json and status.json change while a folder is captioning.
             cache = "no-store" if path.suffix == ".json" else None
-            self._send(200, mime, path.read_bytes(), cache=cache)
+            try:
+                body = path.read_bytes()
+            except OSError:
+                self._send(404, "text/plain; charset=utf-8", b"not found\n")
+                return
+            self._send(200, mime, body, cache=cache)
 
         def do_POST(self) -> None:
+            if not self._host_allowed():
+                self._json(421, {"error": "misdirected request"})
+                return
             # Choosing a variant rewrites the index. It is not a static file.
             if _url_path(self.path) != "/api/caption-choice":
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
@@ -211,7 +285,7 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
             origin = self.headers.get("Origin")
             if origin is None:
                 return True  # not a browser cross-site request (curl, or an old browser's same-origin POST)
-            hosts = {(self.headers.get(name) or "").lower() for name in ("Host", "X-Forwarded-Host")}
+            hosts = {(self.headers.get("Host") or "").lower()}
             return urlsplit(origin).netloc.lower() in hosts - {""}
 
         def _json(self, status: int, payload: dict) -> None:
@@ -225,7 +299,8 @@ def make_handler(html_root: Path, data_root: Path, cache_root: Path | None = Non
 
 def serve(html_root: Path, data_root: Path, host: str, port: int, cache_root: Path | None = None) -> None:
     """Serve until the process is killed."""
-    server = ThreadingHTTPServer((host, port), make_handler(html_root, data_root, cache_root))
+    names = trusted_hosts(os.environ.get(TRUSTED_HOSTS_ENV))
+    server = ThreadingHTTPServer((host, port), make_handler(html_root, data_root, cache_root, allowed_hosts=names))
     print(f"gallery at http://{host}:{port}/  (data from {data_root})", flush=True)
     try:
         server.serve_forever()
@@ -239,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--html", type=Path, required=True, help="Next static export (web/out)")
     parser.add_argument("--data", type=Path, required=True, help="Baked data directory (index.json, images, thumbs)")
     parser.add_argument("--cache", type=Path, help="caption cache, updated when a final caption is chosen")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3000)
     args = parser.parse_args(argv)
     if not (args.html / "index.html").is_file():

@@ -45,8 +45,17 @@ describe("crawl-files", () => {
   });
 
   it("refuses canonical links on two sites", () => {
-    expect(() =>
-      run({ "index.html": canonical("https://demo.example/"), "a/index.html": canonical("https://other.example/a/") }),
-    ).toThrow();
+    let error: { status?: number; stderr?: Buffer | string } | undefined;
+    try {
+      run({ "index.html": canonical("https://demo.example/"), "a/index.html": canonical("https://other.example/a/") });
+    } catch (err) {
+      error = err as { status?: number; stderr?: Buffer | string };
+    }
+    expect(error?.status).toBeTruthy();
+    expect(String(error?.stderr ?? "")).toMatch(
+      /canonical links on more than one site:.*https:\/\/demo\.example.*https:\/\/other\.example/,
+    );
+    expect(existsSync(join(out, "robots.txt"))).toBe(false);
+    expect(existsSync(join(out, "sitemap.xml"))).toBe(false);
   });
 });

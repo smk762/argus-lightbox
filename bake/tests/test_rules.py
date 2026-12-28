@@ -8,6 +8,7 @@ import io
 import json
 import shutil
 import struct
+import tomllib
 from pathlib import Path
 
 from PIL import Image, ImageCms, IptcImagePlugin
@@ -80,9 +81,11 @@ def test_bake_imports_no_lens_server_internals_and_only_cortex_blobs() -> None:
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
             for name in names:
-                if name == "argus_lens.server" or name.startswith(("argus_lens.server.", "argus_lens.cli")):
+                if name in ("argus_lens.server", "argus_lens.cli") or name.startswith(
+                    ("argus_lens.server.", "argus_lens.cli.")
+                ):
                     offenders.append(f"{path.name}: {name}")
                 if name.startswith("argus_cortex") and not any(
                     name == ok or name.startswith(f"{ok}.") for ok in allowed_cortex
@@ -98,6 +101,27 @@ def test_the_fixture_stays_obviously_synthetic() -> None:
     index = json.loads((COMMITTED_FIXTURE / "index.json").read_text(encoding="utf-8"))
     assert index["source"] == "fixture"
     assert index["photos"] and all(p["provenance"]["source"] == "synthetic fixture" for p in index["photos"])
+
+
+def test_ci_and_make_install_the_pinned_versions_and_compose_runs_the_same_lens() -> None:
+    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    assert pins.keys() == {"argus-lens", "argus-cortex", "pillow"}
+    for path in ("Makefile", ".github/workflows/ci.yml"):
+        installs = [line for line in (REPO / path).read_text(encoding="utf-8").splitlines() if "pip install" in line]
+        assert installs and all("-c constraints.txt" in line for line in installs), path
+    image = f"image: ghcr.io/smk762/argus-lens:${{LENS_TAG:-{pins['argus-lens']}}}"
+    assert image in _compose_lines(), "compose.yaml and bake/constraints.txt name different argus-lens versions"
+
+
+def test_bake_lockfile_exists_and_matches_the_fixture_pins() -> None:
+    lock_path = REPO / "bake" / "uv.lock"
+    assert lock_path.is_file(), "bake/uv.lock is missing"
+    versions = {pkg["name"]: pkg["version"] for pkg in tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]}
+    lines = (REPO / "bake" / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
+    for name, version in pins.items():
+        assert versions.get(name) == version, f"uv.lock has {name}=={versions.get(name)}, constraints.txt has {version}"
 
 
 def test_fixture_check_ignores_run_noise_and_flags_real_drift(tmp_path) -> None:
@@ -148,13 +172,35 @@ def test_the_recorded_caption_is_published_even_when_recomposition_disagrees(tmp
     assert photo["explain"]["drift"] is True
 
 
+# nosemgrep: dockerfile-user-copy checks bake RUN/ENTRYPOINT order and uid 1000 against USER lightbox
 def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> None:
-    """The runtime stage's last USER is lightbox (uid 1000), and compose hands the cache and model volumes to that uid."""
+    """The bake and server run after USER lightbox (uid 1000), and compose hands the cache and model volumes to it."""
     lines = [line.strip() for line in (REPO / "Dockerfile").read_text().splitlines()]
     runtime = lines[max(i for i, line in enumerate(lines) if line.upper().startswith("FROM ")) :]
-    users = [line.split(None, 1)[1] for line in runtime if line.upper().startswith("USER ")]
-    assert users, "the runtime stage sets no USER, so the bake and the server run as root"
-    assert users[-1] == "lightbox"
+    user_indices = [i for i, line in enumerate(runtime) if line.upper().startswith("USER ")]
+    assert user_indices, "the runtime stage sets no USER, so the bake and the server run as root"
+    last_user_idx = user_indices[-1]
+    assert runtime[last_user_idx].split(None, 1)[1] == "lightbox"
+    # Join backslash-continued lines into logical instructions so multi-line RUNs cannot hide lightbox-bake.
+    logical_runtime: list[str] = []
+    buf = ""
+    for line in runtime:
+        if line.endswith("\\"):
+            buf += line[:-1] + " "
+        else:
+            logical_runtime.append((buf + line).strip())
+            buf = ""
+    if buf:
+        logical_runtime.append(buf.strip())
+    last_logical_user_idx = [i for i, line in enumerate(logical_runtime) if line.upper().startswith("USER ")][-1]
+    assert not any(
+        line.upper().startswith("RUN ") and "lightbox-bake" in line for line in logical_runtime[:last_logical_user_idx]
+    ), "a RUN step invokes lightbox-bake before USER lightbox"
+    assert any(
+        line.upper().startswith("ENTRYPOINT ") and "/entrypoint.sh" in line for line in runtime[last_user_idx + 1 :]
+    ), "ENTRYPOINT /entrypoint.sh must appear after USER lightbox"
+    entrypoint = (REPO / "docker" / "entrypoint.sh").read_text()
+    assert "lightbox_bake.serve" in entrypoint and "lightbox-bake folder" in entrypoint
     assert any("useradd --uid 1000 " in line and line.endswith("lightbox \\") for line in runtime)
     assert any("chown lightbox:lightbox /var/lib/lightbox" in line for line in runtime)
 
@@ -265,6 +311,90 @@ def test_compose_publishes_lens_and_the_gallery_on_loopback_unless_told_otherwis
     ]
 
 
+# Every setting that lens 0.20 renamed and compose.yaml passes on: old name -> ARGUS_LENS_ name.
+_RENAMED = {
+    old: f"ARGUS_LENS_{old.removeprefix('ARGUS_').removeprefix('LENS_')}"
+    for old in (
+        "ARGUS_BACKEND", "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_API_KEY",
+        "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_BASE_URL", "ARGUS_OPENAI_COMPAT_MODEL",
+        "ARGUS_OPENAI_COMPAT_API_KEY", "ARGUS_OPENAI_COMPAT_PROMPT", "WD14_MODEL_REPO", "RAM_VOCAB_PACKS",
+        "LENS_OCR_URL", "LENS_POSE_URL", "LENS_API_TOKEN",
+    )
+}  # fmt: skip
+
+
+# Lens environment variables intentionally excluded from CAPTION_CACHE_KEY:
+# - API keys and service tokens authenticate requests without changing caption settings.
+# - Non-refinement peer URLs (COMFYUI_URL, ARGUS_COMFYUI_URL, ARGUS_OPENAI_COMPAT_BASE_URL, OCR/pose)
+#   do not change captions on their own (ComfyUI/openai-compat require a model name; OCR/pose are auxiliary).
+#   By contrast, OLLAMA_URL, ARGUS_OLLAMA_URL, and ARGUS_REFINE_BASE_URL enable or select refinement in
+#   docker/lens-backend.sh, so they ARE required in CAPTION_CACHE_KEY.
+# - Model-loading / optional runtime overrides not keyed by Compose.
+_NON_CACHE_NAMES = (
+    "OPENAI_API_KEY",
+    "REPLICATE_API_TOKEN",
+    "HF_TOKEN",
+    "NVIDIA_API_KEY",
+    "ARGUS_OPENAI_COMPAT_API_KEY",
+    "ARGUS_REFINE_API_KEY",
+    "ARGUS_LENS_API_TOKEN",
+    "LENS_API_TOKEN",
+    "COMFYUI_URL",
+    "ARGUS_COMFYUI_URL",
+    "ARGUS_OPENAI_COMPAT_BASE_URL",
+    "LENS_OCR_URL",
+    "ARGUS_OCR_URL",
+    "LENS_POSE_URL",
+    "ARGUS_PUPPET_URL",
+    "HF_TRUST_REMOTE_CODE",
+    "WD14_MODEL_REPO",
+    "RAM_VOCAB_PACKS",
+)
+# A renamed setting is excluded under both names: compose.yaml reads the new one, then the old one.
+_NON_CACHE_LENS_SETTINGS = frozenset(_NON_CACHE_NAMES) | {_RENAMED[n] for n in _NON_CACHE_NAMES if n in _RENAMED}
+
+
+def _lens_env_vars(compose_text: str) -> set[str]:
+    """Extract every ``${VAR...}`` name referenced in ``services.lens.environment``."""
+    import re
+
+    in_services = False
+    in_lens = False
+    lens_indent = 0
+    env_indent: int | None = None
+    found: set[str] = set()
+    for raw in compose_text.splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+        if indent == 0:
+            in_services = stripped == "services:"
+            in_lens = False
+            env_indent = None
+            continue
+        if not in_services:
+            continue
+        if in_lens and indent <= lens_indent:
+            in_lens = False
+            env_indent = None
+        if not in_lens:
+            if stripped == "lens:":
+                in_lens = True
+                lens_indent = indent
+            continue
+        if env_indent is not None and indent <= env_indent:
+            env_indent = None
+        if env_indent is None:
+            if stripped == "environment:":
+                env_indent = indent
+            continue
+        for braced, bare in re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)|\$([A-Za-z_][A-Za-z0-9_]*)", stripped):
+            found.add(braced or bare)
+    return found
+
+
 def test_compose_port_check_rejects_unquoted_single_quoted_and_long_syntax_ports(tmp_path, monkeypatch) -> None:
     import sys
 
@@ -319,30 +449,43 @@ def test_compose_ports_parses_indentless_sequences() -> None:
     ]
 
 
-# Every setting that lens 0.20 renamed and compose.yaml passes on: old name -> ARGUS_LENS_ name.
-_RENAMED = {
-    old: f"ARGUS_LENS_{old.removeprefix('ARGUS_').removeprefix('LENS_')}"
-    for old in (
-        "ARGUS_BACKEND", "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_API_KEY",
-        "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE", "ARGUS_OPENAI_COMPAT_BASE_URL", "ARGUS_OPENAI_COMPAT_MODEL",
-        "ARGUS_OPENAI_COMPAT_API_KEY", "ARGUS_OPENAI_COMPAT_PROMPT", "WD14_MODEL_REPO", "RAM_VOCAB_PACKS",
-        "LENS_OCR_URL", "LENS_POSE_URL", "LENS_API_TOKEN",
-    )
-}  # fmt: skip
-
-
 def test_caption_cache_key_default_does_not_collide_with_ram_or_hybrid() -> None:
+    import os
+    import subprocess
+
     lines = _compose_lines()
     key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
-    assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in key
+    expr = key.split(":", 1)[1].strip().strip('"')
+    assert "${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-hybrid:ram+florence2}}" in expr
+    base_env = {k: v for k, v in os.environ.items() if k not in ("ARGUS_LENS_BACKEND", "ARGUS_BACKEND")}
+
+    def _eval(extra: dict[str, str]) -> str:
+        return subprocess.check_output(
+            ["bash", "-c", f'printf "%s" "{expr}"'],
+            env={**base_env, **extra},
+            text=True,
+        )
+
+    default_key = _eval({})
+    ram_key = _eval({"ARGUS_LENS_BACKEND": "ram"})
+    hybrid_key = _eval({"ARGUS_LENS_BACKEND": "hybrid"})
+    assert default_key != ram_key
+    assert default_key != hybrid_key
 
 
 def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens() -> None:
-    """Changing a setting that changes the caption must change CAPTION_CACHE_KEY, or the old caption is reused."""
+    """Every caption-shaping env var passed to lens in compose.yaml must appear in CAPTION_CACHE_KEY."""
+    compose_text = (REPO / "compose.yaml").read_text(encoding="utf-8")
     lines = _compose_lines()
     key = next(line for line in lines if line.startswith("CAPTION_CACHE_KEY:"))
+    lens_vars = _lens_env_vars(compose_text)
+    assert lens_vars, "could not parse services.lens.environment from compose.yaml"
+    caption_settings = sorted(lens_vars - _NON_CACHE_LENS_SETTINGS)
+    assert len(caption_settings) >= 13
+    for name in caption_settings:
+        assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"
     # Settings that shape the caption. Keys, tokens, peer URLs and model directories do not.
-    for name in ("OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL", "OLLAMA_URL", "ARGUS_OLLAMA_URL"):
+    for name in ("OLLAMA_MODEL", "OLLAMA_REFINE_MODEL", "COMFYUI_MODEL"):
         assert f"${{{name}:" in key, f"{name} reaches lens but not CAPTION_CACHE_KEY"
     for old in (
         "ARGUS_REFINE", "ARGUS_REFINE_BASE_URL", "ARGUS_REFINE_MODEL", "ARGUS_REFINE_VARIANTS", "ARGUS_REFINE_IMAGE",
@@ -352,9 +495,80 @@ def test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_le
         assert f"${{{_RENAMED[old]}:-${{{old}:-}}}}" in key, f"{old} reaches lens but not CAPTION_CACHE_KEY"
 
 
+def test_import_rule_allows_from_cortex_store_and_lens_client_but_rejects_cli_and_other_cortex(
+    tmp_path, monkeypatch
+) -> None:
+    import sys
+
+    import pytest
+
+    ok = tmp_path / "ok.py"
+    ok.write_text("from argus_cortex import store\nimport argus_lens.client\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "SRC", tmp_path)
+    test_bake_imports_no_lens_server_internals_and_only_cortex_blobs()
+
+    for bad_code in (
+        "from argus_cortex import db\n",
+        "import argus_cortex\n",
+        "import argus_lens.cli\n",
+        "from argus_lens.cli import main\n",
+        "from argus_lens import server\n",
+    ):
+        ok.write_text(bad_code, encoding="utf-8")
+        with pytest.raises(AssertionError, match="ok\\.py:"):
+            test_bake_imports_no_lens_server_internals_and_only_cortex_blobs()
+
+
+def test_dockerfile_user_rule_rejects_bake_run_before_user_lightbox(tmp_path, monkeypatch) -> None:
+    import shutil
+    import sys
+
+    import pytest
+
+    dockerfile = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    bad = dockerfile.replace("USER lightbox", "RUN lightbox-bake fixture\nUSER lightbox", 1)
+    assert bad != dockerfile
+    (tmp_path / "Dockerfile").write_text(bad, encoding="utf-8")
+    (tmp_path / "compose.yaml").write_text((REPO / "compose.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "Makefile").write_text((REPO / "Makefile").read_text(encoding="utf-8"), encoding="utf-8")
+    shutil.copytree(REPO / "docker", tmp_path / "docker")
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+    with pytest.raises(AssertionError, match="lightbox-bake before USER lightbox"):
+        test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache()
+
+
+def test_caption_cache_key_rule_fails_on_unlisted_lens_env_setting(tmp_path, monkeypatch) -> None:
+    import sys
+
+    import pytest
+
+    compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
+    anchor = "      ARGUS_LENS_BACKEND: ${ARGUS_LENS_BACKEND:-${ARGUS_BACKEND:-}}\n"
+    assert anchor in compose
+    patched = compose.replace(anchor, anchor + "      NEW_CAPTION_SETTING: ${NEW_CAPTION_SETTING:-}\n", 1)
+    (tmp_path / "compose.yaml").write_text(patched, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+    with pytest.raises(AssertionError, match="NEW_CAPTION_SETTING"):
+        test_the_caption_cache_key_covers_every_caption_setting_compose_passes_to_lens()
+
+
 def test_compose_passes_lens_its_new_setting_names_and_still_reads_the_old_ones() -> None:
     """Lens reads the new name first, so an old name passed beside a blank or different new one could disagree."""
     lines = _compose_lines()
     for old, new in _RENAMED.items():
         assert f"{new}: ${{{new}:-${{{old}:-}}}}" in lines, f"{new} does not fall back to {old}"
         assert not any(line.startswith(f"{old}:") for line in lines), f"{old} is still passed to a container"
+
+
+def test_gitignore_ignores_nextjs_env_files_but_keeps_example() -> None:
+    import subprocess
+
+    for path in (".env", ".env.local", "web/.env.local", "web/.env.development.local", "web/.env.production.local"):
+        res = subprocess.run(
+            ["git", "check-ignore", "--no-index", path], cwd=REPO, capture_output=True, text=True, timeout=10
+        )
+        assert res.returncode == 0, f"{path} should be ignored by .gitignore"
+    example = subprocess.run(
+        ["git", "check-ignore", "--no-index", ".env.example"], cwd=REPO, capture_output=True, text=True, timeout=10
+    )
+    assert example.returncode == 1, ".env.example must remain tracked"
