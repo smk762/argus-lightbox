@@ -517,11 +517,18 @@ def stream_folder(
     photos: list[dict] = []
     seen: set[str] = set()
     pending: list[tuple[Path, str]] = []
-    cached: list[tuple[Path, str, dict[str, Any]]] = []
+    scanned: list[tuple[Path, str, dict[str, Any] | None]] = []
     kept_sha: set[str] = set()
+    kept_ids: set[str] = set()  # previous entries standing in until this run renders a replacement
     unhashed = False  # a file that could not be read now; its cached caption must survive the prune
     existing = read_photos(out)
-    prior = {} if recaption else {str(photo["id"]): photo for photo in existing}
+    prior = {str(photo["id"]): photo for photo in existing}
+
+    def keep_prior(photo_id: str) -> None:
+        kept = prior.get(photo_id)
+        if kept is not None and photo_id not in kept_ids and renditions_present(out, kept):
+            kept_ids.add(photo_id)
+            photos.append(kept)
 
     # Without a profile name in the cache file's name, the entry records lens's backend and is checked against it.
     unkeyed = cache is not None and not os.environ.get("CAPTION_CACHE_KEY", "").strip()
@@ -553,29 +560,32 @@ def stream_folder(
         hit = None if recaption else _read_cache(cache, sha256, lens_backend=lens_backend)
         if hit is None:
             pending.append((path, sha256))
+            scanned.append((path, sha256, None))
             continue
         print(f"cached {rel}", flush=True)
-        cached.append((path, sha256, hit))
+        scanned.append((path, sha256, hit))
 
-    for path, sha256, hit in cached:
-        _add_photo(_record(path, sha256, hit), out, photos, stats)
-    if unhashed and prior:
-        for photo_id, kept in prior.items():
-            if photo_id not in seen and renditions_present(out, kept):
+    for path, sha256, hit in scanned:
+        if hit is not None and _add_photo(_record(path, sha256, hit), out, photos, stats):
+            continue
+        keep_prior(sha256[:16])
+    if unhashed:
+        for photo_id in prior:
+            if photo_id not in seen:
                 seen.add(photo_id)
-                photos.append(kept)
+                keep_prior(photo_id)
     publish(len(pending))
 
     if pending:
         print(f"captioning {len(pending)} image(s) via {lens_url} ({stats.baked} cached)", flush=True)
         try:
             lens_version = wait_until_ready(lens_url)
+            if unkeyed and lens_backend is None:  # lens may have been starting when it was first asked
+                lens_backend = lens_default_backend(lens_url)
         except BaseException:
             if (out / "index.json").is_file():
                 finish_gallery(out, source="folder")
             raise
-        if unkeyed and lens_backend is None:  # lens may have been starting when it was first asked
-            lens_backend = lens_default_backend(lens_url)
         for waiting, (path, sha256) in zip(range(len(pending) - 1, -1, -1), pending, strict=True):
             rel = path.relative_to(root).as_posix()
             print(f"captioning {rel}", flush=True)
@@ -586,13 +596,21 @@ def stream_folder(
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
                 publish(waiting)
                 continue
+            except BaseException:
+                if (out / "index.json").is_file():
+                    finish_gallery(out, source="folder")
+                raise
             if lens_version:
                 caption["lens_version"] = lens_version
             try:
                 _write_cache(cache, sha256, caption, lens_backend=lens_backend)
             except OSError as exc:
                 print(f"  warning: could not cache {rel}: {exc}", file=sys.stderr)
-            _add_photo(_record(path, sha256, caption), out, photos, stats)
+            if _add_photo(_record(path, sha256, caption), out, photos, stats) and sha256[:16] in kept_ids:
+                photo_id = sha256[:16]
+                kept_ids.discard(photo_id)
+                fresh = photos.pop()
+                photos[:] = [fresh if item["id"] == photo_id else item for item in photos]
             publish(waiting)
     elif stats.baked:
         print(f"{stats.baked} cached caption(s); lens was not called", flush=True)
