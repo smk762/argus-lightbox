@@ -1297,3 +1297,120 @@ def test_serve_answers_an_ip_address_and_a_trusted_name(tmp_path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _folder_cli(photos: Path, out: Path, cache: Path, *extra: str) -> list[str]:
+    return [
+        "folder",
+        "--photos",
+        str(photos),
+        "--out",
+        str(out),
+        "--cache",
+        str(cache),
+        "--lens-url",
+        "http://127.0.0.1:9",
+        *extra,
+    ]
+
+
+def _bake_named_folder(tmp_path: Path, monkeypatch, names: tuple[str, ...]):
+    """Publish *names* through the folder CLI, with every caption cached."""
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    colors = ("#112233", "#445566", "#778899")
+    raw = {name: _jpeg(colors[i]) for i, name in enumerate(names)}
+    for name, blob in raw.items():
+        (photos / name).write_bytes(blob)
+    out, cache = tmp_path / "data", tmp_path / "cache"
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    assert main(_folder_cli(photos, out, cache)) == 0
+    return photos, out, cache, raw
+
+
+def test_limit_walk_keeps_prior_photos_it_does_not_revisit(tmp_path, monkeypatch) -> None:
+    """A --limit walk must not replace the gallery with the subset it hashed."""
+    import hashlib
+
+    photos, out, cache, raw = _bake_named_folder(tmp_path, monkeypatch, ("a.jpg", "b.jpg", "c.jpg"))
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    sha_a = hashlib.sha256(raw["a.jpg"]).hexdigest()
+    assert remember_caption_choice(cache, sha_a, final_caption="fresh limited caption", selected_category="setting")
+
+    def _refuse(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a cached limited walk must not call lens")
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", _refuse)
+    monkeypatch.setattr(folder_mod, "caption_file", _refuse)
+    assert main(_folder_cli(photos, out, cache, "--limit", "1")) == 0
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    captions = {photo["id"]: photo["caption"]["final_caption"] for photo in after["photos"]}
+    expected = {photo["id"]: photo["caption"]["final_caption"] for photo in before["photos"]}
+    expected[sha_a[:16]] = "fresh limited caption"
+    assert captions == expected
+    assert after["queue"] == 0
+    for photo in before["photos"]:
+        assert (out / photo["image"]).is_file()
+        assert (out / photo["thumb"]).is_file()
+
+
+def test_caption_failure_keeps_a_prior_photo_when_another_is_baked(tmp_path, monkeypatch) -> None:
+    """A cache miss whose caption fails is already seen; it must not vanish if another photo baked."""
+    import hashlib
+
+    photos, out, cache, raw = _bake_named_folder(tmp_path, monkeypatch, ("a.jpg", "b.jpg"))
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    sha_b = hashlib.sha256(raw["b.jpg"]).hexdigest()
+    prior_b = next(photo for photo in before["photos"] if photo["id"] == sha_b[:16])
+    (cache / f"{sha_b}.json").unlink()
+
+    def fail_b(_url: str, path: Path, _data: bytes) -> dict:
+        if path.name == "b.jpg":
+            raise folder_mod.LensError("HTTP 500")
+        return folder_mod.caption_record(_lens_payload())
+
+    monkeypatch.setattr(folder_mod, "caption_file", fail_b)
+    assert main(_folder_cli(photos, out, cache)) == 0
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    kept = next(photo for photo in after["photos"] if photo["id"] == prior_b["id"])
+    assert kept["caption"]["final_caption"] == prior_b["caption"]["final_caption"]
+    assert (out / prior_b["image"]).is_file()
+    assert (out / prior_b["thumb"]).is_file()
+
+
+def test_lens_not_ready_does_not_seal_a_partial_gallery(tmp_path, monkeypatch) -> None:
+    """Cached hits may publish, but a failed wait must not finish a gallery that dropped priors."""
+    import hashlib
+
+    import pytest
+
+    photos, out, cache, raw = _bake_named_folder(tmp_path, monkeypatch, ("a.jpg", "b.jpg"))
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    sha_a = hashlib.sha256(raw["a.jpg"]).hexdigest()
+    sha_b = hashlib.sha256(raw["b.jpg"]).hexdigest()
+    assert remember_caption_choice(cache, sha_a, final_caption="fresh cached caption", selected_category="setting")
+    (cache / f"{sha_b}.json").unlink()
+
+    def _down(_url: str) -> None:
+        raise SystemExit("lens unreachable")
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", _down)
+    with pytest.raises(SystemExit):
+        main(_folder_cli(photos, out, cache))
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    captions = {photo["id"]: photo["caption"]["final_caption"] for photo in after["photos"]}
+    prior = {photo["id"]: photo["caption"]["final_caption"] for photo in before["photos"]}
+    prior[sha_a[:16]] = "fresh cached caption"
+    assert captions == prior
+    assert after["queue"] == 1
+    status = json.loads((out / "status.json").read_text(encoding="utf-8"))
+    assert status["queue"] == 1
+    kept_b = next(photo for photo in before["photos"] if photo["id"] == sha_b[:16])
+    assert (out / kept_b["image"]).is_file()
+    assert (out / kept_b["thumb"]).is_file()

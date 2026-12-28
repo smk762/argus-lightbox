@@ -526,11 +526,34 @@ def stream_folder(
     # Without a profile name in the cache file's name, the entry records lens's backend and is checked against it.
     unkeyed = cache is not None and not os.environ.get("CAPTION_CACHE_KEY", "").strip()
     lens_backend = lens_default_backend(lens_url) if unkeyed else None
+    # True once this run has replaced a gallery that was already published. finish_gallery must not
+    # seal that file if lens never becomes ready: it would prune renditions and zero the queue.
+    overwrote_existing = False
+
+    def published_photos() -> list[dict]:
+        """Rebakes from this run, plus prior entries it did not successfully replace.
+
+        A caption or render failure, a file past ``--limit``, and a photo still waiting on lens are
+        not rebakes. Their previous entry stays while its renditions are on disk and recaption is
+        off (``prior`` is empty when recaption is on). A full walk that never saw an id dropped that
+        file; do not resurrect it.
+        """
+        baked_ids = {str(photo["id"]) for photo in photos}
+        incomplete = limit is not None or unhashed
+        kept = [
+            entry
+            for photo_id, entry in prior.items()
+            if photo_id not in baked_ids and (photo_id in seen or incomplete) and renditions_present(out, entry)
+        ]
+        return [*photos, *kept]
 
     def publish(queue: int) -> None:
+        nonlocal overwrote_existing
         # Never replace a published gallery before this run has a photo of its own to show.
         if stats.baked or not existing:
-            write_gallery(out, photos, source="folder", queue=queue)
+            write_gallery(out, published_photos(), source="folder", queue=queue)
+            if existing:
+                overwrote_existing = True
 
     # Open the gallery before hashing when none is published yet, so a large folder is not a blank port.
     publish(len(images))
@@ -559,11 +582,6 @@ def stream_folder(
 
     for path, sha256, hit in cached:
         _add_photo(_record(path, sha256, hit), out, photos, stats)
-    if unhashed and prior:
-        for photo_id, kept in prior.items():
-            if photo_id not in seen and renditions_present(out, kept):
-                seen.add(photo_id)
-                photos.append(kept)
     publish(len(pending))
 
     if pending:
@@ -571,7 +589,10 @@ def stream_folder(
         try:
             lens_version = wait_until_ready(lens_url)
         except BaseException:
-            if (out / "index.json").is_file():
+            # Only seal the gallery if index.json is still the previous complete one (or this run
+            # had nothing published to preserve). A partial publish already merged priors; finishing
+            # here would mark that in-progress index done and prune anything it does not name.
+            if (out / "index.json").is_file() and not overwrote_existing:
                 finish_gallery(out, source="folder")
             raise
         if unkeyed and lens_backend is None:  # lens may have been starting when it was first asked
