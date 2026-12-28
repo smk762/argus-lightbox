@@ -111,7 +111,7 @@ s3 = [
 
 [[package]]
 name = "argus-lens"
-version = "0.20.0"
+version = "0.20.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "argus-cortex", extra = ["remote"] },
@@ -120,9 +120,9 @@ dependencies = [
     { name = "pillow" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b6/15/01bda92a9606f479c467b4bab269d3574610b99a8e50c35a4059a147a652/argus_lens-0.20.0.tar.gz", hash = "sha256:55f63ad34487abb0baee163e5370983c3c425c9fc2dc881949d39d6325f887af", size = 2185598, upload-time = "2026-12-22T06:38:06.059Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/b8/6c4c88240401b818004f7aad1c6e71d9113ddb03aab9dddbfd12a493fbc4/argus_lens-0.20.1.tar.gz", hash = "sha256:b9e04c41ba2ebfcbef36dfd78beff98bffccc1c66839ce9fcd43bdfd7eecf73d", size = 2194806, upload-time = "2026-12-27T14:10:45.277Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/ad/408ee0caea66cdcf399db90851b7fc988e531a71fd8559ea883262005ffc/argus_lens-0.20.0-py3-none-any.whl", hash = "sha256:83a7ebb41d484cc54bfca962dc8a88c5400a19e223ab08a927fd179ba923814e", size = 349630, upload-time = "2026-12-22T06:38:04.555Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/bb/5e2ec7ec63d8f326fe55ce1ad6cafbfa05ee87912358d8a57bab8947ada7/argus_lens-0.20.1-py3-none-any.whl", hash = "sha256:eeedfaad9668179730c49384a8ef07006aadc6398b8a8f6f570b236edd79c76f", size = 351794, upload-time = "2026-12-27T14:10:43.637Z" },
 ]
 
 [[package]]
