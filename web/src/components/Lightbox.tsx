@@ -69,6 +69,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
   const [toolsOpen, setToolsOpen] = useState(false); // small screens only: the caption-choice controls
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<ViewState>(EMPTY);
+  const [urlRead, setUrlRead] = useState(false); // false in prerendered HTML, which can't know the filters in the URL
   const [filtersOpen, setFiltersOpen] = useState(false); // small screens only; md+ always shows the sidebar
   const [queue, setQueue] = useState(0);
   const [pending, setPending] = useState(0);
@@ -130,6 +131,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
     const sync = () => {
       pushedPhoto.current = false;
       setView(parseView(new URLSearchParams(window.location.search)));
+      setUrlRead(true);
     };
     sync();
     window.addEventListener("popstate", sync);
@@ -402,7 +404,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
             </button>
           </div>
 
-          <main id="gallery" tabIndex={-1} className="@container min-w-0 flex-1 scroll-mt-2">
+          <main id="gallery" data-url-read={urlRead || undefined} tabIndex={-1} className="@container min-w-0 flex-1 scroll-mt-2">
             <div className="sticky top-0 z-10 -mx-1 mb-4 bg-base-900/90 px-1 py-2 backdrop-blur">
               <input
                 type="search"

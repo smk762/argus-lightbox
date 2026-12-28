@@ -189,9 +189,10 @@ def _cache_file(cache: Path, sha256: str) -> Path:
 
 
 def _stored_cache_file(cache: Path, sha256: str) -> Path:
-    """The cache file to read for one image: the current name, else the name 0.1.0 wrote (``<sha256>.<key>.json``).
+    """The cache file to read for one image, moving one 0.1.0 wrote (``<sha256>.<key>.json``) to the current name.
 
-    Without the fallback, upgrading would re-caption every photo of a gallery that sets ``CAPTION_CACHE_KEY``.
+    Without that, upgrading would re-caption every photo of a gallery that sets ``CAPTION_CACHE_KEY``. The old name
+    keeps no hash of the key, so keys that read the same share it: the first one to read the file takes it.
     """
     current = _cache_file(cache, sha256)
     profile = os.environ.get("CAPTION_CACHE_KEY", "").strip()
@@ -199,10 +200,21 @@ def _stored_cache_file(cache: Path, sha256: str) -> Path:
         return current
     safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in profile)[:120].strip("._")
     legacy = cache / f"{sha256}.{safe or 'profile'}.json"
-    return legacy if legacy.is_file() else current
+    if not legacy.is_file():
+        return current
+    try:
+        legacy.replace(current)
+    except OSError:  # a cache this user cannot write is still worth reading
+        return legacy
+    return current
 
 
-def _read_cache(cache: Path | None, sha256: str) -> dict[str, Any] | None:
+def _read_cache(cache: Path | None, sha256: str, *, lens_backend: str | None = None) -> dict[str, Any] | None:
+    """The cached caption for one image, or ``None``.
+
+    With *lens_backend*, a caption recorded under another backend is a miss. One a person chose, or one that
+    records no backend (written before 0.6, or while lens did not say), is still used.
+    """
     if cache is None:
         return None
     try:
@@ -210,6 +222,9 @@ def _read_cache(cache: Path | None, sha256: str) -> dict[str, Any] | None:
     except (OSError, ValueError):  # ValueError covers JSONDecodeError and UnicodeDecodeError
         return None
     if not isinstance(payload, dict):
+        return None
+    recorded = payload.get("lens_backend")
+    if lens_backend and recorded and recorded != lens_backend and payload.get("caption_chosen") is not True:
         return None
     try:
         return caption_record(payload)
@@ -299,7 +314,7 @@ def _replace_json(dest: Path, payload: dict[str, Any]) -> None:
         raise
 
 
-def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> None:
+def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any], *, lens_backend: str | None = None) -> None:
     if cache is None:
         return
     cache.mkdir(parents=True, exist_ok=True)
@@ -313,6 +328,8 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any]) -> No
         stored["monochrome"] = True
     if caption.get("lens_version"):
         stored["lens_version"] = caption["lens_version"]
+    if lens_backend:
+        stored["lens_backend"] = lens_backend
     _replace_json(dest, stored)
 
 
@@ -364,6 +381,16 @@ def _health_body(health: Any) -> dict[str, Any]:
     except (ValueError, http.client.HTTPException):
         return {}
     return body if isinstance(body, dict) else {}
+
+
+def lens_default_backend(lens_url: str) -> str | None:
+    """The backend lens captions with, from one ``GET /health``; ``None`` when lens is down or does not say."""
+    try:
+        with _OPENER.open(_lens_endpoint(lens_url, "/health"), timeout=5) as response:
+            backend = _health_body(response).get("backend")
+    except (LensError, OSError, http.client.HTTPException):
+        return None
+    return backend if isinstance(backend, str) and backend else None
 
 
 def _header_filename(name: str) -> str:
@@ -486,7 +513,6 @@ def stream_folder(
         suffixes = ", ".join(sorted(IMAGE_SUFFIXES))
         raise SystemExit(f"no captionable images under {root} (looking for {suffixes}; dot-folders are skipped)")
 
-    total = len(images)
     stats = BakeStats()
     photos: list[dict] = []
     seen: set[str] = set()
@@ -497,13 +523,17 @@ def stream_folder(
     existing = read_photos(out)
     prior = {} if recaption else {str(photo["id"]): photo for photo in existing}
 
-    def publish() -> None:
-        write_gallery(out, photos, source="folder", queue=total - len(photos) - len(stats.skipped))
+    # Without a profile name in the cache file's name, the entry records lens's backend and is checked against it.
+    unkeyed = cache is not None and not os.environ.get("CAPTION_CACHE_KEY", "").strip()
+    lens_backend = lens_default_backend(lens_url) if unkeyed else None
+
+    def publish(queue: int) -> None:
+        # Never replace a published gallery before this run has a photo of its own to show.
+        if stats.baked or not existing:
+            write_gallery(out, photos, source="folder", queue=queue)
 
     # Open the gallery before hashing when none is published yet, so a large folder is not a blank port.
-    # Never wipe an already published gallery with photos=[] before we have rebuilt it.
-    if not existing:
-        publish()
+    publish(len(images))
     for path in images:
         rel = path.relative_to(root).as_posix()
         try:
@@ -520,7 +550,7 @@ def stream_folder(
             print(f"  skipped {rel}: duplicate of {photo_id}", file=sys.stderr)
             continue
         seen.add(photo_id)
-        hit = None if recaption else _read_cache(cache, sha256)
+        hit = None if recaption else _read_cache(cache, sha256, lens_backend=lens_backend)
         if hit is None:
             pending.append((path, sha256))
             continue
@@ -534,8 +564,7 @@ def stream_folder(
             if photo_id not in seen and renditions_present(out, kept):
                 seen.add(photo_id)
                 photos.append(kept)
-    if photos or not existing:
-        publish()
+    publish(len(pending))
 
     if pending:
         print(f"captioning {len(pending)} image(s) via {lens_url} ({stats.baked} cached)", flush=True)
@@ -545,7 +574,9 @@ def stream_folder(
             if (out / "index.json").is_file():
                 finish_gallery(out, source="folder")
             raise
-        for path, sha256 in pending:
+        if unkeyed and lens_backend is None:  # lens may have been starting when it was first asked
+            lens_backend = lens_default_backend(lens_url)
+        for waiting, (path, sha256) in zip(range(len(pending) - 1, -1, -1), pending, strict=True):
             rel = path.relative_to(root).as_posix()
             print(f"captioning {rel}", flush=True)
             try:
@@ -553,17 +584,16 @@ def stream_folder(
             except (OSError, LensError, ValueError, json.JSONDecodeError) as exc:
                 stats.skipped.append(f"{rel}: {exc}")
                 print(f"  skipped {rel}: {exc}", file=sys.stderr)
-                if photos or not existing:
-                    publish()
+                publish(waiting)
                 continue
             if lens_version:
                 caption["lens_version"] = lens_version
             try:
-                _write_cache(cache, sha256, caption)
+                _write_cache(cache, sha256, caption, lens_backend=lens_backend)
             except OSError as exc:
                 print(f"  warning: could not cache {rel}: {exc}", file=sys.stderr)
             _add_photo(_record(path, sha256, caption), out, photos, stats)
-            publish()
+            publish(waiting)
     elif stats.baked:
         print(f"{stats.baked} cached caption(s); lens was not called", flush=True)
 

@@ -137,7 +137,8 @@ services:
   # The lightbox and lens images run as uid 1000. A volume written by an older image that ran as root
   # holds root-owned files that user can't replace or delete, and a new lens-models volume is
   # root-owned, since the lens image has no /cache. This gives everything in both volumes not already
-  # uid 1000's to it, then exits; lens and lightbox start after it.
+  # uid 1000's to it, then exits; lens and lightbox start after it. -h: a symlink in a volume is changed
+  # itself, never the file it points to.
   lightbox-cache-owner:  # nosemgrep: service-peer-label  one-shot: gives both volumes to uid 1000, then exits
     image: python:3.13-slim-bookworm
     user: root
@@ -145,7 +146,7 @@ services:
       - lightbox-cache:/var/lib/lightbox
       - lens-models:/var/lib/lens-models
     restart: "no"
-    command: ["sh", "-c", "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown 1000:1000 {} +"]
+    command: ["sh", "-c", "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown -h 1000:1000 {} +"]
 
   lightbox:  # nosemgrep: service-peer-label  the gallery UI, not a suite service (its /health is not ServiceHealth)
     build:

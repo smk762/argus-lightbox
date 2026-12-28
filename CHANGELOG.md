@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A folder bake where a photo can't be read and every caption fails leaves the published gallery as it was. It dropped the photos whose captions failed.
+- The queue count is right when a photo can't be read. It could reach zero early, or go below it.
+- With `CAPTION_CACHE_KEY` unset, a cached caption from another lens backend is captioned again, unless you chose its final caption.
+- A caption file written by 0.1.0 is used by one `CAPTION_CACHE_KEY` only. Keys that differ in punctuation shared it.
+- The Compose step that gives the cache volumes to uid 1000 no longer follows symlinks.
+
 ## [0.5.0] - 2026-12-28
 
 ### Changed
