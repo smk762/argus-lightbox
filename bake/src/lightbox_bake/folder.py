@@ -521,7 +521,7 @@ def stream_folder(
     kept_sha: set[str] = set()
     unhashed = False  # a file that could not be read now; its cached caption must survive the prune
     existing = read_photos(out)
-    prior = {} if recaption else {str(photo["id"]): photo for photo in existing}
+    prior = {str(photo["id"]): photo for photo in existing}
 
     # Without a profile name in the cache file's name, the entry records lens's backend and is checked against it.
     unkeyed = cache is not None and not os.environ.get("CAPTION_CACHE_KEY", "").strip()
@@ -534,9 +534,9 @@ def stream_folder(
         """Rebakes from this run, plus prior entries it did not successfully replace.
 
         A caption or render failure, a file past ``--limit``, and a photo still waiting on lens are
-        not rebakes. Their previous entry stays while its renditions are on disk and recaption is
-        off (``prior`` is empty when recaption is on). A full walk that never saw an id dropped that
-        file; do not resurrect it.
+        not rebakes. Their previous entry stays while its renditions are on disk, with recaption too:
+        that ignores cached captions, not the published gallery. A full walk that never saw an id
+        dropped that file; do not resurrect it.
         """
         baked_ids = {str(photo["id"]) for photo in photos}
         incomplete = limit is not None or unhashed

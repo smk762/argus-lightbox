@@ -1383,6 +1383,31 @@ def test_caption_failure_keeps_a_prior_photo_when_another_is_baked(tmp_path, mon
     assert (out / prior_b["thumb"]).is_file()
 
 
+def test_recaption_failure_keeps_the_prior_photo_when_another_is_baked(tmp_path, monkeypatch) -> None:
+    """--recaption ignores cached captions, not the published gallery: a failed photo keeps its entry and files."""
+    import hashlib
+
+    photos, out, cache, raw = _bake_named_folder(tmp_path, monkeypatch, ("a.jpg", "b.jpg"))
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    id_a, id_b = (hashlib.sha256(raw[name]).hexdigest()[:16] for name in ("a.jpg", "b.jpg"))
+    prior_b = next(photo for photo in before["photos"] if photo["id"] == id_b)
+
+    def fail_b(_url: str, path: Path, _data: bytes) -> dict:
+        if path.name == "b.jpg":
+            raise folder_mod.LensError("HTTP 500")
+        return {**folder_mod.caption_record(_lens_payload()), "final_caption": "asked again"}
+
+    monkeypatch.setattr(folder_mod, "caption_file", fail_b)
+    assert main(_folder_cli(photos, out, cache, "--recaption")) == 0
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    captions = {photo["id"]: photo["caption"]["final_caption"] for photo in after["photos"]}
+    assert captions == {id_a: "asked again", id_b: prior_b["caption"]["final_caption"]}
+    assert after["queue"] == 0
+    assert (out / prior_b["image"]).is_file()
+    assert (out / prior_b["thumb"]).is_file()
+
+
 def test_lens_not_ready_does_not_seal_a_partial_gallery(tmp_path, monkeypatch) -> None:
     """Cached hits may publish, but a failed wait must not finish a gallery that dropped priors."""
     import hashlib
