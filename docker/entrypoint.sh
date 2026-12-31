@@ -25,9 +25,16 @@ run_bake() {
     return 1
   fi
 
+  mkdir -p /var/lib/lightbox/data
+  # Checked here: under `set -u` an unset variable ends the whole shell, and the server with it, even in `run_bake || true`.
+  if [ -z "${LENS_URL:-}" ]; then
+    echo "LENS_URL is not set, so no photo was captioned. Set it to the lens server's address." |
+      tee /var/lib/lightbox/data/error.txt >&2
+    return 1
+  fi
+
   echo "photos: ${PHOTOS_DIR}"
   echo "lens:   ${LENS_URL}"
-  mkdir -p /var/lib/lightbox/data
   rm -f /var/lib/lightbox/data/error.txt
 
   set -- lightbox-bake folder \
