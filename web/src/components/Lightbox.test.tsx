@@ -146,4 +146,72 @@ describe("Lightbox", () => {
     expect(screen.queryByRole("button", { name: /Click here to show new images/i })).toBeNull();
   });
 
+  it("ignores a stale detail response that settles after a caption update", async () => {
+    const p1 = makePhoto("aaaa1111aaaa1111", "first caption");
+    const listIndex = makeListIndex([p1], 0);
+    const initial: PrerenderedGallery = {
+      meta: {
+        version: listIndex.version,
+        generated_at: listIndex.generated_at,
+        source: listIndex.source,
+        lens_version: listIndex.lens_version,
+        categories: listIndex.categories,
+      },
+      total: 1,
+      firstPage: [
+        {
+          id: p1.id,
+          thumb: p1.thumb,
+          width: p1.width,
+          height: p1.height,
+          color: p1.color,
+          facets: p1.facets,
+          exif: {},
+          provenance: p1.provenance,
+          caption: { final_caption: p1.caption.final_caption, caption_variants: {} },
+        },
+      ],
+      facets: {},
+    };
+
+    const stale = deferred<DetailFields>();
+    const fresh = deferred<DetailFields>();
+    mockedLoadList
+      .mockResolvedValueOnce(listIndex)
+      .mockResolvedValueOnce(makeListIndex([makePhoto(p1.id, "setting caption for aaaa1111aaaa1111")], 0));
+    mockedLoadDetail.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ updated: [p1.id], skipped: [] }),
+      }),
+    );
+
+    window.history.replaceState(null, "", `/?photo=${p1.id}`);
+    render(<Lightbox initial={initial} />);
+
+    await waitFor(() => expect(mockedLoadDetail).toHaveBeenCalledTimes(1));
+
+    // Apply a caption update while the initial detail fetch is still in flight.
+    fireEvent.click(screen.getByRole("button", { name: "Select page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use for selected (1)" }));
+
+    await waitFor(() => expect(mockedLoadDetail).toHaveBeenCalledTimes(2));
+
+    // New detail resolves first, then the stale pre-update request settles later.
+    await act(async () => {
+      fresh.resolve(makeDetail("fresh-compaction-note"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      stale.resolve(makeDetail("stale-compaction-note"));
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "How it was built" }));
+    expect(screen.getByText("fresh-compaction-note")).toBeTruthy();
+    expect(screen.queryByText("stale-compaction-note")).toBeNull();
+  });
 });
