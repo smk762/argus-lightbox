@@ -182,9 +182,10 @@ services:
       # The mount below is the example file unless FACET_LISTS_JSON names another one.
       FACET_LISTS_JSON: /facet_lists.json
     volumes:
-      # :z keeps the bind mount readable under SELinux (Fedora). Ignored when SELinux is off.
-      # HOME is Linux/macOS; USERPROFILE is Windows when HOME is unset.
-      - ${PHOTOS_DIR:-${HOME:-${USERPROFILE}}/Pictures}:/photos:ro,z
+      # Read-only by default without SELinux relabeling so the host photo directory is never
+      # modified in place. On SELinux hosts (Fedora) where the mount is denied, opt in with
+      # PHOTOS_MOUNT_OPTS=ro,z. HOME is Linux/macOS; USERPROFILE is Windows when HOME is unset.
+      - ${PHOTOS_DIR:-${HOME:-${USERPROFILE}}/Pictures}:/photos:${PHOTOS_MOUNT_OPTS:-ro}
       - ${FACET_LISTS_JSON:-./bake/src/lightbox_bake/facet_lists.example.json}:/facet_lists.json:ro,z
       - lightbox-cache:/var/lib/lightbox
       # The suite settings file, as for lens above, so a lens token set there reaches the bake too.

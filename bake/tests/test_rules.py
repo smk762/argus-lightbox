@@ -596,3 +596,12 @@ def test_gitignore_ignores_nextjs_env_files_but_keeps_example() -> None:
         ["git", "check-ignore", "--no-index", ".env.example"], cwd=REPO, capture_output=True, text=True, timeout=10
     )
     assert example.returncode == 1, ".env.example must remain tracked"
+
+
+def test_compose_photo_mount_does_not_relabel_host_directory_by_default() -> None:
+    """The host photo bind mount must not recursively relabel user files with :z/:Z unless opted in."""
+    photo_mounts = [line for line in _compose_lines() if ":/photos:" in line]
+    assert len(photo_mounts) == 1, photo_mounts
+    mount = photo_mounts[0]
+    opts = mount.split(":/photos:", 1)[1]
+    assert opts == "${PHOTOS_MOUNT_OPTS:-ro}", f"unexpected photo mount options: {mount}"
