@@ -35,10 +35,10 @@ up:  ## Caption ~/Pictures (or PHOTOS_DIR) via Docker and serve the gallery
 	PHOTOS_DIR="$(PHOTOS_DIR)" PORT="$(PORT)" docker compose up --build
 
 purge:  ## Wipe the gallery and caption cache, then caption the current folder again
-	docker compose stop lightbox
+	docker compose stop lightbox lightbox-bake
 	docker compose run --rm --no-deps lightbox-cache-owner
 	docker compose run --rm --build --no-deps --entrypoint lightbox-bake lightbox purge --root /var/lib/lightbox
-	docker compose up -d --no-deps lightbox
+	docker compose up -d --no-deps lightbox lightbox-bake
 
 dev:  ## next dev on :$(PORT) (serves web/public/data)
 	cd web && $(NPM_DEV) run dev -- --hostname 0.0.0.0 --port $(PORT)
