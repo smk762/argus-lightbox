@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A caption file written by 0.1.0 is used by one `CAPTION_CACHE_KEY` only. Keys that differ in punctuation shared it.
 - The Compose step that gives the cache volumes to uid 1000 no longer follows symlinks.
 
+### Added
+
+- CI fails on dead files, exports and dependencies in `web/` (`npm run knip`, smk762/argus-ci#245).
+
 ## [0.5.0] - 2026-12-28
 
 ### Changed

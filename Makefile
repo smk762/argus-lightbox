@@ -61,9 +61,9 @@ test:  ## Bake pytest + web vitest
 	cd bake && .venv/bin/pytest -q
 	cd web && $(NPM) test
 
-lint:  ## ruff (bake) + eslint & tsc (web)
+lint:  ## ruff (bake) + eslint, knip & tsc (web)
 	cd bake && .venv/bin/ruff check . && .venv/bin/ruff format --check .
-	cd web && $(NPM) run lint && $(NPM) run typecheck
+	cd web && $(NPM) run lint && $(NPM) run knip && $(NPM) run typecheck
 
 check: lint test fixture-check build  ## Everything CI runs
 
