@@ -596,3 +596,27 @@ def test_gitignore_ignores_nextjs_env_files_but_keeps_example() -> None:
         ["git", "check-ignore", "--no-index", ".env.example"], cwd=REPO, capture_output=True, text=True, timeout=10
     )
     assert example.returncode == 1, ".env.example must remain tracked"
+
+
+def test_compose_lightbox_does_not_mount_suite_secrets_directory() -> None:
+    """The web-facing lightbox container must only receive ARGUS_LENS_API_TOKEN, not /etc/argus."""
+    lines = (REPO / "compose.yaml").read_text(encoding="utf-8").splitlines()
+    in_lightbox = False
+    lightbox_indent = 0
+    lightbox_lines: list[str] = []
+    for raw in lines:
+        code = raw.split("#", 1)[0].rstrip()
+        if not code.strip():
+            continue
+        indent = len(code) - len(code.lstrip())
+        stripped = code.strip()
+        if in_lightbox and indent <= lightbox_indent:
+            break
+        if not in_lightbox and stripped == "lightbox:":
+            in_lightbox = True
+            lightbox_indent = indent
+            continue
+        if in_lightbox:
+            lightbox_lines.append(stripped)
+    assert lightbox_lines, "lightbox service not found in compose.yaml"
+    assert not any("/etc/argus" in line for line in lightbox_lines), "lightbox must not mount /etc/argus"
