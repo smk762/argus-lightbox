@@ -203,6 +203,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
       shownCount.current = next.photos.length;
       setIndex(next);
       setQueue(next.queue ?? 0);
+      setPending(0);
       const skipped = body.skipped?.length ?? 0;
       const updated = body.updated?.length ?? 0;
       if (skipped > 0) {
