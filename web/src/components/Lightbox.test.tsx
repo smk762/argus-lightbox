@@ -143,7 +143,9 @@ describe("Lightbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use for selected (1)" }));
 
     await waitFor(() => expect(mockedLoadList).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("button", { name: /Click here to show new images/i })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Click here to show new images/i })).toBeNull(),
+    );
   });
 
   it("ignores a stale detail response that settles after a caption update", async () => {
