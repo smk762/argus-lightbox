@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
 from PIL import Image
 
 import lightbox_bake.folder as folder_mod
@@ -1414,3 +1415,94 @@ def test_lens_not_ready_does_not_seal_a_partial_gallery(tmp_path, monkeypatch) -
     kept_b = next(photo for photo in before["photos"] if photo["id"] == sha_b[:16])
     assert (out / kept_b["image"]).is_file()
     assert (out / kept_b["thumb"]).is_file()
+
+
+@pytest.mark.xfail(
+    strict=True, reason="bughunt ea27bec098: prior photos dropped when a partial folder rebake aborts; fix pending"
+)
+def test_stream_folder_keeps_uncached_prior_photos_when_rebake_aborts_with_cache_hits(tmp_path, monkeypatch) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg("#224466"))
+    (photos / "b.jpg").write_bytes(_jpeg("#664422"))
+    out = tmp_path / "data"
+    cache = tmp_path / "cache"
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert len(before["photos"]) == 2
+
+    # One published photo hits the cache while the other misses it and needs lens.
+    sha_b = folder_mod.file_sha256(photos / "b.jpg")
+    (cache / f"{sha_b}.json").unlink()
+
+    def _down(_url: str) -> None:
+        raise SystemExit("lens unreachable")
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", _down)
+    with pytest.raises(SystemExit):
+        folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, cache=cache)
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [p["id"] for p in after["photos"]] == [p["id"] for p in before["photos"]]
+    assert after["queue"] == 0
+    assert json.loads((out / "status.json").read_text(encoding="utf-8"))["queue"] == 0
+    for photo in after["photos"]:
+        for rel in (photo["image"], photo["thumb"], photo["xmp"], *(t["src"] for t in photo["thumbs"])):
+            assert (out / rel).is_file(), rel
+
+
+@pytest.mark.xfail(
+    strict=True, reason="bughunt ea27bec098: prior photos dropped when a partial folder rebake aborts; fix pending"
+)
+def test_stream_folder_keeps_prior_photos_when_partial_rebake_fails_or_aborts(tmp_path, monkeypatch) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "a.jpg").write_bytes(_jpeg("#113355"))
+    (photos / "b.jpg").write_bytes(_jpeg("#553311"))
+    out = tmp_path / "data"
+
+    monkeypatch.setattr(folder_mod, "wait_until_ready", lambda _url: None)
+    monkeypatch.setattr(
+        folder_mod, "caption_file", lambda _url, _path, _data: folder_mod.caption_record(_lens_payload())
+    )
+    folder_mod.stream_folder(photos, "http://127.0.0.1:9", out)
+    before = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    old_caption = before["photos"][1]["caption"]["final_caption"]
+
+    def _flaky(_url: str, path: Path, _data: bytes) -> dict:
+        if path.name == "b.jpg":
+            raise folder_mod.LensError("HTTP 500")
+        payload = _lens_payload()
+        payload["final_caption"] = "updated a"
+        return folder_mod.caption_record(payload)
+
+    monkeypatch.setattr(folder_mod, "caption_file", _flaky)
+    stats = folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, recaption=True)
+    assert stats.baked == 1
+    after_fail = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [p["id"] for p in after_fail["photos"]] == [p["id"] for p in before["photos"]]
+    assert [p["caption"]["final_caption"] for p in after_fail["photos"]] == ["updated a", old_caption]
+    for photo in after_fail["photos"]:
+        assert (out / photo["image"]).is_file() and (out / photo["thumb"]).is_file()
+
+    def _abort_midway(_url: str, path: Path, _data: bytes) -> dict:
+        if path.name == "b.jpg":
+            raise SystemExit("interrupted")
+        payload = _lens_payload()
+        payload["final_caption"] = "second update a"
+        return folder_mod.caption_record(payload)
+
+    monkeypatch.setattr(folder_mod, "caption_file", _abort_midway)
+    with pytest.raises(SystemExit):
+        folder_mod.stream_folder(photos, "http://127.0.0.1:9", out, recaption=True)
+
+    after_abort = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [p["id"] for p in after_abort["photos"]] == [p["id"] for p in before["photos"]]
+    assert [p["caption"]["final_caption"] for p in after_abort["photos"]] == ["second update a", old_caption]
+    assert after_abort["queue"] == 0
+    assert json.loads((out / "status.json").read_text(encoding="utf-8"))["queue"] == 0
