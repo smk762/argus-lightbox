@@ -1461,3 +1461,42 @@ def test_caption_choice_survives_cache_oserror_and_caches_remaining_ids(tmp_path
     assert cached_b["selected_category"] == "setting"
     assert "warning: could not cache caption choice" in capsys.readouterr().err
 
+
+def test_caption_choice_preserves_caption_params_in_index(tmp_path, monkeypatch) -> None:
+    """Rewriting index.json for a caption choice must keep top-level caption_params."""
+    import hashlib
+
+    _photos, out, _cache, raw = _bake_named_folder(tmp_path, monkeypatch, ("a.jpg",))
+    sha_a = hashlib.sha256(raw["a.jpg"]).hexdigest()
+    id_a = sha_a[:16]
+    index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    params = {"backend": "hybrid:ram+florence2", "max_tokens": 256}
+    write_gallery(out, index["photos"], source="tape", caption_params=params)
+
+    html = tmp_path / "html"
+    html.mkdir()
+    (html / "index.html").write_text("gallery", encoding="utf-8")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(html, out))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    _wait_for(f"http://127.0.0.1:{port}/health")
+    try:
+        req = Request(
+            f"http://127.0.0.1:{port}/api/caption-choice",
+            data=json.dumps({"ids": [id_a], "category": "setting"}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
+        )
+        with urlopen(req) as resp:
+            assert resp.status == 200
+            body = json.loads(resp.read().decode("utf-8"))
+        assert body == {"updated": [id_a], "skipped": []}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    after = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert after["source"] == "tape"
+    assert after["caption_params"] == params
+    assert after["photos"][0]["caption"]["selected_category"] == "setting"
