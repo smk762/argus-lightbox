@@ -230,8 +230,8 @@ def test_the_lightbox_image_runs_as_a_non_root_user_that_owns_its_cache() -> Non
 
     compose = (REPO / "compose.yaml").read_text()
     assert "find /var/lib/lightbox /var/lib/lens-models ! -user 1000 -exec chown -h 1000:1000 {} +" in compose
-    # Both lens (uid 1000, and no /cache in its image) and lightbox wait for the volumes.
-    assert compose.count("lightbox-cache-owner:\n        condition: service_completed_successfully") == 2
+    # lens (uid 1000, and no /cache in its image), lightbox, and lightbox-bake all wait for the volumes.
+    assert compose.count("lightbox-cache-owner:\n        condition: service_completed_successfully") == 3
     assert "docker compose run --rm --no-deps lightbox-cache-owner" in (REPO / "Makefile").read_text()
 
 
@@ -598,25 +598,54 @@ def test_gitignore_ignores_nextjs_env_files_but_keeps_example() -> None:
     assert example.returncode == 1, ".env.example must remain tracked"
 
 
-def test_compose_lightbox_does_not_mount_suite_secrets_directory() -> None:
-    """The web-facing lightbox container must only receive ARGUS_LENS_API_TOKEN, not /etc/argus."""
+def _compose_service_lines(service_name: str) -> list[str]:
     lines = (REPO / "compose.yaml").read_text(encoding="utf-8").splitlines()
-    in_lightbox = False
-    lightbox_indent = 0
-    lightbox_lines: list[str] = []
+    in_service = False
+    service_indent = 0
+    service_lines: list[str] = []
+    header = f"{service_name}:"
     for raw in lines:
         code = raw.split("#", 1)[0].rstrip()
         if not code.strip():
             continue
         indent = len(code) - len(code.lstrip())
         stripped = code.strip()
-        if in_lightbox and indent <= lightbox_indent:
+        if in_service and indent <= service_indent:
             break
-        if not in_lightbox and stripped == "lightbox:":
-            in_lightbox = True
-            lightbox_indent = indent
+        if not in_service and stripped == header:
+            in_service = True
+            service_indent = indent
             continue
-        if in_lightbox:
-            lightbox_lines.append(stripped)
+        if in_service:
+            service_lines.append(stripped)
+    return service_lines
+
+
+def test_compose_lightbox_does_not_mount_suite_secrets_directory() -> None:
+    """Neither lightbox nor lightbox-bake may mount /etc/argus."""
+    for service in ("lightbox", "lightbox-bake"):
+        service_lines = _compose_service_lines(service)
+        assert service_lines, f"{service} service not found in compose.yaml"
+        assert not any("/etc/argus" in line for line in service_lines), f"{service} must not mount /etc/argus"
+
+
+def test_compose_lightbox_does_not_receive_lens_api_token() -> None:
+    """The web-facing lightbox container must not receive the lens write token; only one-shot lightbox-bake does."""
+    lightbox_lines = _compose_service_lines("lightbox")
     assert lightbox_lines, "lightbox service not found in compose.yaml"
-    assert not any("/etc/argus" in line for line in lightbox_lines), "lightbox must not mount /etc/argus"
+    assert not any("ARGUS_LENS_API_TOKEN" in line or "LENS_API_TOKEN" in line for line in lightbox_lines), (
+        "web-facing lightbox container must not receive lens API token"
+    )
+    assert "LIGHTBOX_MODE: serve" in lightbox_lines
+
+    bake_lines = _compose_service_lines("lightbox-bake")
+    assert bake_lines, "lightbox-bake service not found in compose.yaml"
+    assert any("ARGUS_LENS_API_TOKEN:" in line for line in bake_lines), (
+        "lightbox-bake must receive ARGUS_LENS_API_TOKEN"
+    )
+    assert not any(line == "ports:" for line in bake_lines), "lightbox-bake must not publish ports"
+    assert 'restart: "no"' in bake_lines
+    assert "LIGHTBOX_MODE: bake" in bake_lines
+
+    entrypoint = (REPO / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN" in entrypoint
