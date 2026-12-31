@@ -159,8 +159,9 @@ services:
       - "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"
     environment:
       LENS_URL: http://lens:8100
-      # The bake sends lens's token: this value, then the suite file. argus-cortex keeps a token back
-      # over plain http to a host that isn't loopback or listed here; lens:8100 is on this compose
+      # The bake sends lens's token from this env var only; the suite secrets directory is not
+      # mounted into the web-facing lightbox container. argus-cortex keeps a token back over
+      # plain http to a host that isn't loopback or listed here; lens:8100 is on this compose
       # network only.
       ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
       ARGUS_PLAIN_HTTP_KEY_HOSTS: lens:8100${ARGUS_PLAIN_HTTP_KEY_HOSTS:+,${ARGUS_PLAIN_HTTP_KEY_HOSTS}}
@@ -187,10 +188,6 @@ services:
       - ${PHOTOS_DIR:-${HOME:-${USERPROFILE}}/Pictures}:/photos:ro,z
       - ${FACET_LISTS_JSON:-./bake/src/lightbox_bake/facet_lists.example.json}:/facet_lists.json:ro,z
       - lightbox-cache:/var/lib/lightbox
-      # The suite settings file, as for lens above, so a lens token set there reaches the bake too.
-      - /etc/argus:/etc/argus:ro
-    group_add:
-      - "8120"
     depends_on:
       lens:
         condition: service_healthy
