@@ -86,6 +86,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
   // is what pulls in captions that finished after the page loaded.
   const shownCount = useRef(0);
   const detailRequests = useRef(new Set<string>());
+  const detailVersions = useRef(new Map<string, number>());
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -193,7 +194,10 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
       // Cached Explain/Compare data was built from the old caption. Drop it, so the open photo and its
       // neighbours are fetched again (the effect below asks for them once the list reloads).
       const changed = body.updated ?? ids;
-      for (const id of changed) detailRequests.current.delete(id);
+      for (const id of changed) {
+        detailVersions.current.set(id, (detailVersions.current.get(id) ?? 0) + 1);
+        detailRequests.current.delete(id);
+      }
       setDetails((current) => {
         const kept = { ...current };
         for (const id of changed) delete kept[id];
@@ -203,6 +207,7 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
       shownCount.current = next.photos.length;
       setIndex(next);
       setQueue(next.queue ?? 0);
+      setPending(0);
       const skipped = body.skipped?.length ?? 0;
       const updated = body.updated?.length ?? 0;
       if (skipped > 0) {
@@ -246,9 +251,14 @@ export function Lightbox({ initial = null }: { initial?: PrerenderedGallery | nu
     (id: string) => {
       if (!split || detailRequests.current.has(id)) return;
       detailRequests.current.add(id);
+      const version = detailVersions.current.get(id) ?? 0;
       loadDetail(id)
-        .then((d) => setDetails((current) => ({ ...current, [id]: d })))
+        .then((d) => {
+          if ((detailVersions.current.get(id) ?? 0) !== version) return;
+          setDetails((current) => ({ ...current, [id]: d }));
+        })
         .catch(() => {
+          if ((detailVersions.current.get(id) ?? 0) !== version) return;
           // Shown as an error now; a later hover, open or step tries again.
           detailRequests.current.delete(id);
           setDetails((current) => ({ ...current, [id]: "error" }));
