@@ -92,7 +92,7 @@ services:
       ARGUS_PUPPET_URL: ${ARGUS_PUPPET_URL:-}
       # Lens's service token (argus-cortex ADR-0012): every write
       # route (POST /caption included) wants `Authorization: Bearer <token>`, and with none set they
-      # answer 503, since lens listens on 0.0.0.0 here. The lightbox container gets the same value.
+      # answer 503, since lens listens on 0.0.0.0 here. Only the one-shot lightbox-bake container gets the same value.
       # LENS_API_TOKEN is the old name.
       # Blank falls through to the suite file.
       ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
@@ -158,15 +158,34 @@ services:
     ports:
       - "${LIGHTBOX_BIND:-127.0.0.1}:${PORT:-3000}:3000"
     environment:
+      # Web-facing server only: the lens write token and photo source mount live exclusively in
+      # the one-shot lightbox-bake service below.
+      LIGHTBOX_MODE: serve
+      # Domain names the gallery is opened by (a reverse proxy's). Any other name is refused; IP addresses always work.
+      LIGHTBOX_TRUSTED_HOSTS: ${LIGHTBOX_TRUSTED_HOSTS:-}
+    volumes:
+      - lightbox-cache:/var/lib/lightbox
+    depends_on:
+      lightbox-cache-owner:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # One-shot folder bake: receives ARGUS_LENS_API_TOKEN and /photos, writes baked output into
+  # lightbox-cache, and exits so the web-facing lightbox container never holds the lens write token.
+  lightbox-bake:  # nosemgrep: service-peer-label  one-shot: captions PHOTOS_DIR into lightbox-cache, then exits
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_DEFAULT_CAPTION: ${NEXT_PUBLIC_DEFAULT_CAPTION:-zeroshot}
+    environment:
+      LIGHTBOX_MODE: bake
       LENS_URL: http://lens:8100
-      # The bake sends lens's token: this value, then the suite file. argus-cortex keeps a token back
-      # over plain http to a host that isn't loopback or listed here; lens:8100 is on this compose
-      # network only.
+      # The bake sends lens's token from this env var only; the suite secrets directory is not
+      # mounted here either. argus-cortex keeps a token back over plain http to a host that isn't
+      # loopback or listed here; lens:8100 is on this compose network only.
       ARGUS_LENS_API_TOKEN: ${ARGUS_LENS_API_TOKEN:-${LENS_API_TOKEN:-}}
       ARGUS_PLAIN_HTTP_KEY_HOSTS: lens:8100${ARGUS_PLAIN_HTTP_KEY_HOSTS:+,${ARGUS_PLAIN_HTTP_KEY_HOSTS}}
       PHOTOS_DIR: /photos
-      # Domain names the gallery is opened by (a reverse proxy's). Any other name is refused; IP addresses always work.
-      LIGHTBOX_TRUSTED_HOSTS: ${LIGHTBOX_TRUSTED_HOSTS:-}
       PHOTOS_LIMIT: ${PHOTOS_LIMIT:-}
       RECAPTION: ${RECAPTION:-}
       # "hybrid:ram+florence2" unless a backend is named (matching lens-backend.sh's default), so a tags-only
@@ -187,16 +206,12 @@ services:
       - ${PHOTOS_DIR:-${HOME:-${USERPROFILE}}/Pictures}:/photos:ro,z
       - ${FACET_LISTS_JSON:-./bake/src/lightbox_bake/facet_lists.example.json}:/facet_lists.json:ro,z
       - lightbox-cache:/var/lib/lightbox
-      # The suite settings file, as for lens above, so a lens token set there reaches the bake too.
-      - /etc/argus:/etc/argus:ro
-    group_add:
-      - "8120"
     depends_on:
       lens:
         condition: service_healthy
       lightbox-cache-owner:
         condition: service_completed_successfully
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   lens-models:
