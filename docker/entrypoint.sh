@@ -19,13 +19,14 @@ run_serve() {
 }
 
 run_bake() {
+  mkdir -p /var/lib/lightbox/data
   if [ ! -d "${PHOTOS_DIR:-}" ]; then
-    echo "photo folder ${PHOTOS_DIR:-<unset>} is not mounted." >&2
+    echo "The photo folder ${PHOTOS_DIR:-(PHOTOS_DIR is not set)} is not mounted, so no photo was captioned." |
+      tee /var/lib/lightbox/data/error.txt >&2
     echo "docker compose uses ~/Pictures (or %USERPROFILE%\\Pictures) unless PHOTOS_DIR is set." >&2
     return 1
   fi
 
-  mkdir -p /var/lib/lightbox/data
   # Checked here: under `set -u` an unset variable ends the whole shell, and the server with it, even in `run_bake || true`.
   if [ -z "${LENS_URL:-}" ]; then
     echo "LENS_URL is not set, so no photo was captioned. Set it to the lens server's address." |
@@ -64,12 +65,6 @@ case "$mode" in
     exit $?
     ;;
   both)
-    if [ ! -d "${PHOTOS_DIR:-}" ]; then
-      echo "photo folder ${PHOTOS_DIR:-<unset>} is not mounted." >&2
-      echo "docker compose uses ~/Pictures (or %USERPROFILE%\\Pictures) unless PHOTOS_DIR is set." >&2
-      exit 1
-    fi
-
     mkdir -p /var/lib/lightbox/data
     env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN \
       python -m lightbox_bake.serve \
