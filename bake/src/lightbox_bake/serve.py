@@ -12,6 +12,7 @@ import ipaddress
 import json
 import mimetypes
 import os
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -267,12 +268,18 @@ def make_handler(
                 return
             if cache_root is not None:
                 for choice in result["cache"]:
-                    remember_caption_choice(
-                        cache_root,
-                        choice["sha256"],
-                        final_caption=choice["final_caption"],
-                        selected_category=choice["selected_category"],
-                    )
+                    try:
+                        remember_caption_choice(
+                            cache_root,
+                            choice["sha256"],
+                            final_caption=choice["final_caption"],
+                            selected_category=choice["selected_category"],
+                        )
+                    except OSError as exc:
+                        print(
+                            f"warning: could not cache caption choice for {choice['sha256']}: {exc}",
+                            file=sys.stderr,
+                        )
             self._json(200, {"updated": result["updated"], "skipped": result["skipped"]})
 
         def _same_origin(self) -> bool:

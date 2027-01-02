@@ -361,11 +361,13 @@ def _choose_locked(out_dir: Path, ids: list[str], category: str) -> dict[str, li
             cache.append({"sha256": sha, "final_caption": text, "selected_category": category})
 
     source = str(payload.get("source") or "folder")
+    caption_params = payload.get("caption_params")
     _write_gallery_locked(
         out_dir,
         [photo for photo in photos if isinstance(photo, dict)],
         source=source,
         queue=queue if isinstance(queue, int) else None,
+        caption_params=caption_params if isinstance(caption_params, dict) else None,
     )
     return {"updated": updated, "skipped": skipped, "cache": cache}
 
