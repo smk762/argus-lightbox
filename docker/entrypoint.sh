@@ -24,13 +24,14 @@ shutdown() {
 
 run_serve() {
   mkdir -p /var/lib/lightbox/data
-  exec env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN \
+  env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN \
     python -m lightbox_bake.serve \
       --html /usr/share/lightbox/html \
       --data /var/lib/lightbox/data \
       --cache /var/lib/lightbox/cache \
       --host 0.0.0.0 \
-      --port 3000
+      --port 3000 &
+  server_pid=$!
 }
 
 run_bake() {
@@ -78,7 +79,10 @@ run_bake() {
 
 case "$mode" in
   serve)
+    trap 'shutdown 143' TERM
+    trap 'shutdown 130' INT
     run_serve
+    wait "$server_pid"
     ;;
   bake)
     trap 'shutdown 143' TERM
@@ -87,17 +91,9 @@ case "$mode" in
     exit $?
     ;;
   both)
-    mkdir -p /var/lib/lightbox/data
     trap 'shutdown 143' TERM
     trap 'shutdown 130' INT
-    env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN \
-      python -m lightbox_bake.serve \
-        --html /usr/share/lightbox/html \
-        --data /var/lib/lightbox/data \
-        --cache /var/lib/lightbox/cache \
-        --host 0.0.0.0 \
-        --port 3000 &
-    server_pid=$!
+    run_serve
 
     run_bake || true
     wait "$server_pid"

@@ -116,7 +116,9 @@ def test_a_failed_bake_keeps_its_reason_and_exit_status(tmp_path: Path) -> None:
     assert "Captioning failed" in (state / "data" / "error.txt").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(("mode", "programs"), [("both", ["server", "bake"]), ("bake", ["bake"])])
+@pytest.mark.parametrize(
+    ("mode", "programs"), [("both", ["server", "bake"]), ("bake", ["bake"]), ("serve", ["server"])]
+)
 @pytest.mark.parametrize(("sig", "status"), [(signal.SIGTERM, 143), (signal.SIGINT, 130)], ids=["TERM", "INT"])
 def test_a_stop_during_the_bake_ends_every_program_at_once(
     tmp_path: Path, mode: str, programs: list[str], sig: signal.Signals, status: int
@@ -139,6 +141,7 @@ def test_a_stop_during_the_bake_ends_every_program_at_once(
             assert time.monotonic() < deadline, "the entrypoint did not start its programs"
             time.sleep(0.02)
         pids = [int(f.read_text(encoding="utf-8")) for f in pid_files]
+        assert shell.pid not in pids  # the shell must remain PID 1 with its traps rather than exec'ing a child
         shell.send_signal(sig)
         assert shell.wait(timeout=5) == status
         assert [pid for pid in pids if _alive(pid)] == []
