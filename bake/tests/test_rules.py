@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import struct
+import sys
 import tomllib
 from pathlib import Path
 
@@ -600,8 +601,10 @@ def test_gitignore_ignores_nextjs_env_files_but_keeps_example() -> None:
 
 def _compose_service_lines(service_name: str) -> list[str]:
     lines = (REPO / "compose.yaml").read_text(encoding="utf-8").splitlines()
+    in_services = False
+    services_indent = 0
+    service_indent: int | None = None
     in_service = False
-    service_indent = 0
     service_lines: list[str] = []
     header = f"{service_name}:"
     for raw in lines:
@@ -610,15 +613,33 @@ def _compose_service_lines(service_name: str) -> list[str]:
             continue
         indent = len(code) - len(code.lstrip())
         stripped = code.strip()
+        if not in_services:
+            if indent == 0 and stripped == "services:":
+                in_services = True
+                services_indent = indent
+            continue
+        if indent <= services_indent:
+            break
+        if service_indent is None:
+            service_indent = indent
         if in_service and indent <= service_indent:
             break
-        if not in_service and stripped == header:
+        if not in_service and indent == service_indent and stripped == header:
             in_service = True
-            service_indent = indent
             continue
         if in_service:
             service_lines.append(stripped)
     return service_lines
+
+
+def test_compose_service_lookup_ignores_same_named_top_level_key(tmp_path, monkeypatch) -> None:
+    (tmp_path / "compose.yaml").write_text(
+        "volumes:\n  lightbox:\n    name: unrelated\nservices:\n  lightbox:\n    environment:\n      LIGHTBOX_MODE: serve\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+
+    assert _compose_service_lines("lightbox") == ["environment:", "LIGHTBOX_MODE: serve"]
 
 
 def test_compose_lightbox_does_not_mount_suite_secrets_directory() -> None:
