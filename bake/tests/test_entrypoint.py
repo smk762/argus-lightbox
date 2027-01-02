@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -20,33 +23,49 @@ touch "$STATE/served"
 BAKE = """#!/bin/sh
 echo "$@" > "$STATE/baked"
 """
+# A program that is still running when the container is told to stop. `exec` keeps the recorded pid.
+LONG_RUNNING = """#!/bin/sh
+echo $$ > "$STATE/{name}.tmp"
+mv "$STATE/{name}.tmp" "$STATE/{name}.pid"
+exec sleep 60
+"""
 
 
-def _run(tmp_path: Path, mode: str, **env: str | None) -> tuple[subprocess.CompletedProcess[str], Path]:
+def _setup(
+    tmp_path: Path, mode: str, env: dict[str, str | None], *, server: str = SERVER, bake: str = BAKE
+) -> tuple[list[str], dict[str, str], Path]:
+    """The command and environment that run the entrypoint with stand-ins, and the state folder it writes to."""
     state, bin_dir, photos = tmp_path / "state", tmp_path / "bin", tmp_path / "photos"
     for d in (state, bin_dir, photos):
         d.mkdir()
-    for name, body in (("python", SERVER), ("lightbox-bake", BAKE)):
+    for name, body in (("python", server), ("lightbox-bake", bake)):
         (bin_dir / name).write_text(body, encoding="utf-8")
         (bin_dir / name).chmod(0o755)
     script = tmp_path / "entrypoint.sh"
     script.write_text(ENTRYPOINT.read_text(encoding="utf-8").replace("/var/lib/lightbox", str(state)), encoding="utf-8")
-    full_env = {
+    raw_env: dict[str, str | None] = {
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "STATE": str(state),
         "PHOTOS_DIR": str(photos),
         "LIGHTBOX_MODE": mode,
         **env,
     }
-    result = subprocess.run(
-        [shutil.which("sh") or "/bin/sh", str(script)],
-        env={name: value for name, value in full_env.items() if value is not None},  # None leaves it unset
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    clean_env = {name: value for name, value in raw_env.items() if value is not None}  # None leaves it unset
+    return [shutil.which("sh") or "/bin/sh", str(script)], clean_env, state
+
+
+def _run(tmp_path: Path, mode: str, **env: str | None) -> tuple[subprocess.CompletedProcess[str], Path]:
+    command, full_env, state = _setup(tmp_path, mode, env)
+    result = subprocess.run(command, env=full_env, capture_output=True, text=True, timeout=30, check=False)
     return result, state
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 @pytest.mark.parametrize("env", [{}, {"LENS_URL": ""}], ids=["unset", "empty"])
@@ -85,3 +104,46 @@ def test_a_lens_url_reaches_the_bake(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "--lens-url http://lens:8100" in (state / "baked").read_text(encoding="utf-8")
     assert not (state / "data" / "error.txt").exists()
+
+
+def test_a_failed_bake_keeps_its_reason_and_exit_status(tmp_path: Path) -> None:
+    command, env, state = _setup(
+        tmp_path, "bake", {"LENS_URL": "http://lens:8100"}, bake="#!/bin/sh\necho 'lens said no' >&2\nexit 3\n"
+    )
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 1
+    assert "lens said no" in result.stderr
+    assert "Captioning failed" in (state / "data" / "error.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("mode", "programs"), [("both", ["server", "bake"]), ("bake", ["bake"])])
+@pytest.mark.parametrize(("sig", "status"), [(signal.SIGTERM, 143), (signal.SIGINT, 130)], ids=["TERM", "INT"])
+def test_a_stop_during_the_bake_ends_every_program_at_once(
+    tmp_path: Path, mode: str, programs: list[str], sig: signal.Signals, status: int
+) -> None:
+    """`docker stop` signals only the shell, which has to pass it on before Docker's 10 s grace period ends."""
+    command, env, state = _setup(
+        tmp_path,
+        mode,
+        {"LENS_URL": "http://lens:8100"},
+        server=LONG_RUNNING.format(name="server"),
+        bake=LONG_RUNNING.format(name="bake"),
+    )
+    shell = subprocess.Popen(
+        command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+    )
+    try:
+        pid_files = [state / f"{name}.pid" for name in programs]
+        deadline = time.monotonic() + 10
+        while not all(f.exists() for f in pid_files):
+            assert time.monotonic() < deadline, "the entrypoint did not start its programs"
+            time.sleep(0.02)
+        pids = [int(f.read_text(encoding="utf-8")) for f in pid_files]
+        shell.send_signal(sig)
+        assert shell.wait(timeout=5) == status
+        assert [pid for pid in pids if _alive(pid)] == []
+        assert not (state / "data" / "error.txt").exists()  # a stop is not a captioning failure
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(shell.pid, signal.SIGKILL)
+        shell.wait()

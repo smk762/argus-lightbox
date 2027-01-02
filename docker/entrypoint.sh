@@ -6,6 +6,21 @@
 set -eu
 
 mode="${LIGHTBOX_MODE:-both}"
+server_pid=""
+bake_pid=""
+
+# sh runs a trap only once its foreground command ends, and as PID 1 it ignores a SIGTERM it has no trap for. So the
+# server and the bake both run in the background, and `wait` lets `docker stop` reach them at once.
+shutdown() {
+  trap '' TERM INT
+  for pid in $bake_pid $server_pid; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in $bake_pid $server_pid; do
+    wait "$pid" 2>/dev/null || true
+  done
+  exit "$1"
+}
 
 run_serve() {
   mkdir -p /var/lib/lightbox/data
@@ -50,7 +65,12 @@ run_bake() {
     set -- "$@" --recaption
   fi
 
-  if ! "$@"; then
+  "$@" &
+  bake_pid=$!
+  bake_status=0
+  wait "$bake_pid" || bake_status=$?
+  bake_pid=""
+  if [ "$bake_status" -ne 0 ]; then
     echo "Captioning failed. The log above has the reason." > /var/lib/lightbox/data/error.txt
     return 1
   fi
@@ -61,11 +81,15 @@ case "$mode" in
     run_serve
     ;;
   bake)
+    trap 'shutdown 143' TERM
+    trap 'shutdown 130' INT
     run_bake
     exit $?
     ;;
   both)
     mkdir -p /var/lib/lightbox/data
+    trap 'shutdown 143' TERM
+    trap 'shutdown 130' INT
     env -u ARGUS_LENS_API_TOKEN -u LENS_API_TOKEN \
       python -m lightbox_bake.serve \
         --html /usr/share/lightbox/html \
@@ -74,12 +98,6 @@ case "$mode" in
         --host 0.0.0.0 \
         --port 3000 &
     server_pid=$!
-
-    shutdown() {
-      kill "$server_pid" 2>/dev/null || true
-      wait "$server_pid" 2>/dev/null || true
-    }
-    trap shutdown TERM INT
 
     run_bake || true
     wait "$server_pid"
