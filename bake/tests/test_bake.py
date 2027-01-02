@@ -595,7 +595,7 @@ def test_a_failed_index_write_keeps_the_files_the_old_index_names(tmp_path, monk
     def fail(dest, payload):
         raise OSError("disk full")
 
-    monkeypatch.setattr(index_mod, "_atomic_json", fail)
+    monkeypatch.setattr(index_mod, "atomic_json", fail)
     with pytest.raises(OSError):
         build_index(records[:1], tmp_path, source="fixture")
     assert json.loads((tmp_path / "index.json").read_text()) == old

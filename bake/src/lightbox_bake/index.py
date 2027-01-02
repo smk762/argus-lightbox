@@ -214,11 +214,11 @@ def _write_gallery_locked(
         index["caption_params"] = caption_params
     if queue is not None:
         index["queue"] = max(queue, 0)
-    _atomic_json(out_dir / "index.json", index)
+    atomic_json(out_dir / "index.json", index)
     # A tiny sibling the gallery polls. The photo list stays put until the
     # reader asks for it, so a long caption run does not re-download index.json.
     if queue is not None:
-        _atomic_json(
+        atomic_json(
             out_dir / "status.json",
             {"queue": index["queue"], "count": len(photos), "generated_at": index["generated_at"]},
         )
@@ -235,7 +235,12 @@ def write_gallery(
         _write_gallery_locked(out_dir, photos, source=source, queue=queue, caption_params=caption_params)
 
 
-def _atomic_json(dest: Path, payload: dict) -> None:
+def atomic_json(dest: Path, payload: dict) -> None:
+    """Write *payload* to *dest* through a temp file of its own, so two writers of one file never share a temp file.
+
+    The temp name ends in ``.tmp``, so ``folder.prune_cache`` never mistakes a leftover one for a caption.
+    ``os.open`` with ``0o666`` keeps the normal process umask instead of ``mkstemp``'s ``0o600``.
+    """
     # A lone surrogate (half an emoji from a cut-off model reply) cannot be UTF-8. backslashreplace writes it as
     # the JSON escape \udXXX, which reads back as the same string.
     text = json.dumps(payload, indent=1, ensure_ascii=False) + "\n"
@@ -450,7 +455,7 @@ def regenerate_thumbs(out_dir: Path, blobs: Path) -> tuple[int, list[str]]:
         fresh["photos"] = photos
         if _version_key(str(fresh.get("version", ""))) < _version_key(INDEX_VERSION):
             fresh["version"] = INDEX_VERSION
-        _atomic_json(path, fresh)
+        atomic_json(path, fresh)
         _prune(out_dir, photos)
     return updated, skipped
 

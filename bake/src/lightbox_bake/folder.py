@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 
 from lightbox_bake.index import (
     BakeStats,
+    atomic_json,
     finish_gallery,
     read_photos,
     render_photo,
@@ -283,35 +284,8 @@ def remember_caption_choice(cache: Path, sha256: str, *, final_caption: str, sel
     payload["final_caption"] = final_caption
     payload["selected_category"] = selected_category
     payload["caption_chosen"] = True
-    _replace_json(path, payload)
+    atomic_json(path, payload)
     return True
-
-
-def _replace_json(dest: Path, payload: dict[str, Any]) -> None:
-    """Write *payload* to *dest* through a temp file of its own, so two writers of one hash never share a temp file.
-
-    The temp name ends in ``.tmp``, so :func:`prune_cache` never mistakes a leftover one for a caption.
-    Using ``os.open`` with ``0o666`` preserves the normal process umask instead of ``mkstemp``'s ``0o600``.
-    """
-    for _ in range(10):
-        tmp = dest.parent / f".{dest.name}.{uuid.uuid4().hex}.tmp"
-        try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-            break
-        except FileExistsError:
-            continue
-    else:
-        raise FileExistsError(f"could not create a unique temp file for {dest}")
-    try:
-        # backslashreplace: a lone surrogate is written as its JSON escape (see index._atomic_json).
-        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as handle:
-            json.dump(payload, handle, ensure_ascii=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        tmp.replace(dest)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
 
 
 def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any], *, lens_backend: str | None = None) -> None:
@@ -330,7 +304,7 @@ def _write_cache(cache: Path | None, sha256: str, caption: dict[str, Any], *, le
         stored["lens_version"] = caption["lens_version"]
     if lens_backend:
         stored["lens_backend"] = lens_backend
-    _replace_json(dest, stored)
+    atomic_json(dest, stored)
 
 
 def _lens_endpoint(lens_url: str, path: str) -> str:
