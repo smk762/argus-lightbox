@@ -19,7 +19,7 @@ argus-cortex's SUITE.md** (a PR to argus-cortex in the same release).
 
 @../argus-core/SUITE.md
 
-Not checked out? Read https://github.com/smk762/argus-cortex/blob/main/SUITE.md
+Not checked out? Read https://github.com/smk762/argus-cortex/blob/dev/SUITE.md
 
 ## Must never happen
 
@@ -29,7 +29,7 @@ The rules a check enforces moved to [INVARIANTS.md](INVARIANTS.md). The one gap 
 
 | Must never happen | Enforced by |
 |---|---|
-| `index.json` changes shape in only one of `bake/.../index.py` and `web/src/lib/types.ts`, or a breaking change keeps the major | **Partial**: `lib.test.ts` reads the committed fixture through `checkIndex()`, which refuses a new major, and the fixture check keeps that fixture current. Nothing diffs the two type definitions. |
+| `index.json` changes shape in only one of `bake/.../index.py` and `web/src/lib/types.ts` in a way the key check can't see, or a breaking change keeps the major | **Partial**: `indexContract.test.ts` compares keys and the version (INVARIANTS.md). It does not see a changed value type, or a field neither committed bake has (`queue`, `refine.skipped`). Nothing checks that a breaking change bumps the major. |
 
 ## Layout
 
@@ -46,7 +46,7 @@ Setup: `make install` (runs `cd bake && uv venv && uv pip install -c constraints
 
 ## Conventions & gotchas
 
-- **`index.json` version** is currently `1.5`: an additive change is a minor bump, a breaking one a major.
+- **`index.json` version** is currently `1.5`: an additive change is a minor bump, a breaking one a major. Bump `INDEX_VERSION` in both `bake/src/lightbox_bake/__init__.py` and `web/src/lib/types.ts`.
 - **The fixture's pins:** `bake/constraints.txt` holds the argus-lens, argus-cortex and Pillow versions the fixture was baked with; CI and `make install` use them. To move one, open a PR of its own: edit the file (cortex to a version that lens release allows), set the same lens version as `LENS_TAG`'s default in `compose.yaml` and wherever the README and comments name it, then run `make clean install fixture check` and commit the fixture with the pin. `newest-lens.yml` fails weekly while a newer release is out (ADR-0018).
 - **A checked LLM rewrite** is stored as `caption.refine` and is not `explain.drift`; drift means the current assembly disagrees with the recorded caption.
 - **Unclassified tags** that miss the hint list are still facets: a known gap goes under its category, the rest under `detail`. The lists are `facet_lists.example.json`; `FACET_LISTS_JSON` replaces that file.

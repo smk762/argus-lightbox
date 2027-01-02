@@ -1455,14 +1455,14 @@ def test_caption_choice_survives_cache_oserror_and_caches_remaining_ids(tmp_path
     html.mkdir()
     (html / "index.html").write_text("gallery", encoding="utf-8")
 
-    real_replace = folder_mod._replace_json
+    real_replace = folder_mod.atomic_json
 
     def flaky_replace(dest: Path, payload: dict) -> None:
         if dest.stem.startswith(sha_a):
             raise OSError("disk full")
         real_replace(dest, payload)
 
-    monkeypatch.setattr(folder_mod, "_replace_json", flaky_replace)
+    monkeypatch.setattr(folder_mod, "atomic_json", flaky_replace)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(html, out, cache_root=cache))
     threading.Thread(target=server.serve_forever, daemon=True).start()

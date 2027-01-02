@@ -35,6 +35,8 @@ export interface CaptionBackends {
 export interface Subjects {
   count: number | null;
   multiple: boolean;
+  tag_count: number | null;
+  prose_count: number | null;
   agree: boolean;
   evidence: string[];
 }
@@ -114,7 +116,9 @@ export interface CaptionParams {
   [key: string]: unknown;
 }
 
-export const SUPPORTED_INDEX_MAJOR = "1";
+/** The index version these types describe: the bake's `INDEX_VERSION` (`indexContract.test.ts` compares them). */
+export const INDEX_VERSION = "1.5";
+export const SUPPORTED_INDEX_MAJOR = INDEX_VERSION.split(".")[0];
 
 /** The per-photo fields only the detail view's Explain and Compare tabs read. */
 export const DETAIL_FIELDS = ["explain", "compare"] as const;

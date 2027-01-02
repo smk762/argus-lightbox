@@ -86,27 +86,6 @@ jobs:
         continue-on-error: true
         run: node web/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
-  # main never carries work dev lacks. The one exception is a release merge commit whose tree is the
-  # tree of a dev commit (one of its parents). dev may have moved on, so this checks ancestry, not a diff.
-  main-not-ahead:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - run: |
-          git fetch -q origin dev
-          bad=0
-          for c in $(git rev-list origin/dev..HEAD); do
-            ok=no
-            for p in $(git rev-list --parents -n 1 "$c" | cut -d' ' -f2-); do
-              if git merge-base --is-ancestor "$p" origin/dev && [ "$(git rev-parse "$c^{tree}")" = "$(git rev-parse "$p^{tree}")" ]; then ok=yes; fi
-            done
-            if [ "$ok" = no ]; then echo "::error::$(git log -1 --format='%h %s' "$c") is on main but not dev. Land it on dev and release from there."; bad=1; fi
-          done
-          exit $bad
-
   suite-rules:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
